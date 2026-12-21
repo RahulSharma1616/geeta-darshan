@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
   Bookmark,
   Check,
@@ -105,9 +105,39 @@ export const ShlokReaderModal: React.FC<ShlokReaderModalProps> = ({
   const [shareCardOpen, setShareCardOpen] = useState(false);
   const [showWords, setShowWords] = useState(prefs.showWordMeanings);
   const [isVerseCached, setIsVerseCached] = useState(false);
+  const [autoMarkRead, setAutoMarkRead] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('geeta-darshan:auto-mark-read') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const touchStartRef = useRef<{x: number; y: number; time: number} | null>(null);
 
   const t = getStrings(prefs.uiLocale);
   const isHiUi = prefs.uiLocale === 'hi';
+
+  const handleToggleAutoMarkRead = () => {
+    setAutoMarkRead(prev => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('geeta-darshan:auto-mark-read', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const handleAdvanceNext = useCallback(() => {
+    if (!hasNext) return;
+    if (autoMarkRead && verse && !isRead) {
+      onToggleRead(verse.id);
+    }
+    onNext();
+  }, [hasNext, autoMarkRead, verse, isRead, onToggleRead, onNext]);
 
   // Reset UI states only when switching to a different verse
   useEffect(() => {
@@ -156,11 +186,51 @@ export const ShlokReaderModal: React.FC<ShlokReaderModalProps> = ({
         return;
       }
       if (e.key === 'ArrowLeft' && hasPrev) onPrev();
-      if (e.key === 'ArrowRight' && hasNext) onNext();
+      if (e.key === 'ArrowRight' && hasNext) handleAdvanceNext();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [verse, shareCardOpen, onClose, onPrev, onNext, hasPrev, hasNext]);
+  }, [verse, shareCardOpen, onClose, onPrev, handleAdvanceNext, hasPrev, hasNext]);
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (shareCardOpen || e.touches.length !== 1) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.closest('input') ||
+        target.closest('textarea') ||
+        target.closest('select') ||
+        target.closest('button') ||
+        target.closest('a'))
+    ) {
+      touchStartRef.current = null;
+      return;
+    }
+    const touch = e.touches[0];
+    touchStartRef.current = {x: touch.clientX, y: touch.clientY, time: Date.now()};
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || shareCardOpen || e.changedTouches.length !== 1) return;
+    const selectedText = window.getSelection?.()?.toString()?.trim();
+    if (selectedText) return;
+
+    const touch = e.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    const elapsed = Date.now() - start.time;
+
+    if (elapsed > 650) return;
+    if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+
+    if (dx < 0 && hasNext) {
+      handleAdvanceNext();
+    } else if (dx > 0 && hasPrev) {
+      onPrev();
+    }
+  };
 
   if (!verse) return null;
 
@@ -302,7 +372,11 @@ export const ShlokReaderModal: React.FC<ShlokReaderModalProps> = ({
           </div>
         </div>
 
-        <div className="overflow-y-auto px-5 sm:px-8 py-6 sm:py-8 space-y-7 flex-1">
+        <div
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          className="overflow-y-auto px-5 sm:px-8 py-6 sm:py-8 space-y-7 flex-1"
+        >
           <div className="text-center max-w-2xl mx-auto">
             <p className="text-xs text-[var(--text-muted)] tabular-nums mb-4">
               {t.reader.shlokOfTotal(verse.index, totalVerses, verse.id)}
@@ -578,41 +652,56 @@ export const ShlokReaderModal: React.FC<ShlokReaderModalProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 sm:px-7 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] shrink-0">
-          <button
-            type="button"
-            onClick={onPrev}
-            disabled={!hasPrev}
-            aria-label={t.reader.previous}
-            className="justify-self-start min-h-[44px] min-w-[44px] inline-flex items-center justify-center sm:justify-start gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <ChevronLeft className="w-4 h-4 shrink-0" />
-            <span className="hidden sm:inline">{t.reader.previous}</span>
-          </button>
+        <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] shrink-0 px-4 sm:px-7 pt-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoMarkRead}
+                onChange={handleToggleAutoMarkRead}
+                className="w-3.5 h-3.5 rounded accent-[var(--accent-primary)] cursor-pointer"
+              />
+              <span>{t.reader.autoMarkOnNext}</span>
+            </label>
+            <span className="sm:hidden opacity-80">{t.reader.swipeHint}</span>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => onToggleRead(verse.id)}
-            className={`justify-self-center min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
-              isRead
-                ? 'bg-[var(--accent-indigo)] text-white'
-                : 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:bg-[var(--accent-primary-hover)]'
-            }`}
-          >
-            <Check className="w-4 h-4 shrink-0" />
-            <span>{isRead ? t.reader.completed : t.reader.markAsRead}</span>
-          </button>
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+            <button
+              type="button"
+              onClick={onPrev}
+              disabled={!hasPrev}
+              aria-label={t.reader.previous}
+              className="justify-self-start min-h-[44px] min-w-[44px] inline-flex items-center justify-center sm:justify-start gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <ChevronLeft className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">{t.reader.previous}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onNext}
-            disabled={!hasNext}
-            aria-label={t.reader.next}
-            className="justify-self-end min-h-[44px] min-w-[44px] inline-flex items-center justify-center sm:justify-end gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <span className="hidden sm:inline">{t.reader.next}</span>
-            <ChevronRight className="w-4 h-4 shrink-0" />
-          </button>
+            <button
+              type="button"
+              onClick={() => onToggleRead(verse.id)}
+              className={`justify-self-center min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                isRead
+                  ? 'bg-[var(--accent-indigo)] text-white'
+                  : 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:bg-[var(--accent-primary-hover)]'
+              }`}
+            >
+              <Check className="w-4 h-4 shrink-0" />
+              <span>{isRead ? t.reader.completed : t.reader.markAsRead}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleAdvanceNext}
+              disabled={!hasNext}
+              aria-label={t.reader.next}
+              className="justify-self-end min-h-[44px] min-w-[44px] inline-flex items-center justify-center sm:justify-end gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span className="hidden sm:inline">{t.reader.next}</span>
+              <ChevronRight className="w-4 h-4 shrink-0" />
+            </button>
+          </div>
         </div>
       </div>
 

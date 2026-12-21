@@ -12,6 +12,8 @@ import {
   MessageSquareQuote,
   Pause,
   Play,
+  SkipBack,
+  SkipForward,
   SlidersHorizontal,
   Sun,
   X,
@@ -30,11 +32,33 @@ import {useGitaStore} from './hooks/useGitaStore';
 import {useHumanAudio} from './hooks/useHumanAudio';
 import type {AppTab, GitaChapter, GitaDataset, GitaVerse, UiLocale} from './types/gita';
 
+const VALID_TABS: ReadonlySet<AppTab> = new Set(['today', 'chapters', 'ask', 'explore', 'saved']);
+
+function readInitialTab(): AppTab {
+  if (typeof window === 'undefined') return 'today';
+  const param = new URLSearchParams(window.location.search).get('tab') as AppTab | null;
+  return param && VALID_TABS.has(param) ? param : 'today';
+}
+
+function readInitialVerseParam(): string | null {
+  if (typeof window === 'undefined') return null;
+  const param = new URLSearchParams(window.location.search).get('verse');
+  return param && /^\d{1,2}\.\d{1,3}$/.test(param) ? param : null;
+}
+
 export default function App() {
   const [dataset, setDataset] = useState<GitaDataset | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<AppTab>('today');
-  const [selectedVerseId, setSelectedVerseId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<AppTab>(readInitialTab);
+  const [selectedVerseId, setSelectedVerseId] = useState<string | null>(readInitialVerseParam);
+  const [lastOpenedVerseId, setLastOpenedVerseId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      return window.localStorage.getItem('geeta-darshan:last-verse-id');
+    } catch {
+      return null;
+    }
+  });
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
 
@@ -94,7 +118,6 @@ export default function App() {
     deleteQaEntry,
     updatePrefs,
     updateReminder,
-    cloudBackup,
   } = useGitaStore(verses.length || 701);
 
   const t = getStrings(store.prefs.uiLocale);
@@ -115,6 +138,9 @@ export default function App() {
   const {
     audioState,
     playVerse,
+    playQueue,
+    skipNextInQueue,
+    skipPrevInQueue,
     stop: stopAudio,
     seek: seekAudio,
     setPlaybackRate,
@@ -131,24 +157,88 @@ export default function App() {
     selectedVerseIdx < verses.length - 1 &&
     isVerseUnlocked(verses[selectedVerseIdx + 1].index);
 
-  const handleOpenVerse = useCallback((verse: GitaVerse) => {
-    setSelectedVerseId(verse.id);
+  const rememberLastVerse = useCallback((verseId: string) => {
+    setLastOpenedVerseId(verseId);
+    try {
+      window.localStorage.setItem('geeta-darshan:last-verse-id', verseId);
+    } catch {
+      // Ignore storage errors
+    }
   }, []);
+
+  const handleOpenVerse = useCallback(
+    (verse: GitaVerse) => {
+      setSelectedVerseId(verse.id);
+      rememberLastVerse(verse.id);
+    },
+    [rememberLastVerse],
+  );
 
   const handlePrevVerse = useCallback(() => {
     if (selectedVerseIdx > 0) {
-      setSelectedVerseId(verses[selectedVerseIdx - 1].id);
+      const prevVerse = verses[selectedVerseIdx - 1];
+      setSelectedVerseId(prevVerse.id);
+      rememberLastVerse(prevVerse.id);
     }
-  }, [selectedVerseIdx, verses]);
+  }, [selectedVerseIdx, verses, rememberLastVerse]);
 
   const handleNextVerse = useCallback(() => {
     if (selectedVerseIdx >= 0 && selectedVerseIdx < verses.length - 1) {
       const next = verses[selectedVerseIdx + 1];
       if (isVerseUnlocked(next.index)) {
         setSelectedVerseId(next.id);
+        rememberLastVerse(next.id);
       }
     }
-  }, [selectedVerseIdx, verses, isVerseUnlocked]);
+  }, [selectedVerseIdx, verses, isVerseUnlocked, rememberLastVerse]);
+
+  const lastOpenedVerse = useMemo(() => {
+    if (!lastOpenedVerseId) return null;
+    const found = versesById.get(lastOpenedVerseId) || null;
+    if (!found || !isVerseUnlocked(found.index)) return null;
+    return found;
+  }, [lastOpenedVerseId, versesById, isVerseUnlocked]);
+
+  const nextUnreadTodayVerse = useMemo(() => {
+    if (verses.length === 0) return null;
+    const batch = verses.slice(todayBatchRange.start - 1, todayBatchRange.end);
+    return batch.find(v => !readSet.has(v.id)) || batch[0] || verses[0] || null;
+  }, [verses, todayBatchRange, readSet]);
+
+  // Clean notification deep-link query params after reading them on launch
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('tab') || params.has('verse')) {
+      params.delete('tab');
+      params.delete('verse');
+      const nextSearch = params.toString();
+      const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', cleanUrl);
+    }
+  }, []);
+
+  // Handle Service Worker notification click messages when app is already open (Android & iOS PWA)
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const payload = event.data;
+      if (!payload || payload.type !== 'GEETA_NOTIFICATION_NAVIGATE') return;
+      if (typeof payload.tab === 'string' && VALID_TABS.has(payload.tab as AppTab)) {
+        setActiveTab(payload.tab as AppTab);
+      }
+      if (typeof payload.verseId === 'string' && /^\d{1,2}\.\d{1,3}$/.test(payload.verseId)) {
+        setSelectedVerseId(payload.verseId);
+        rememberLastVerse(payload.verseId);
+      } else {
+        setSelectedVerseId(null);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
+  }, [rememberLastVerse]);
 
   const handleSwitchUiLocale = useCallback(
     (locale: UiLocale) => {
@@ -276,6 +366,8 @@ export default function App() {
                 onToggleBookmark={toggleBookmark}
                 audioState={audioState}
                 onPlayVerse={playVerse}
+                onPlayQueue={playQueue}
+                lastOpenedVerse={lastOpenedVerse}
                 onOpenPreferences={() => setPrefsOpen(true)}
                 onGoToAskGita={() => setActiveTab('ask')}
               />
@@ -336,14 +428,16 @@ export default function App() {
                 streak={store.streak}
                 readCount={readSet.size}
                 totalVerses={verses.length}
+                journeyDay={journeyDay}
+                previewVerse={nextUnreadTodayVerse}
                 prefs={store.prefs}
                 onOpenVerse={handleOpenVerse}
                 onToggleBookmark={toggleBookmark}
                 onDeleteNote={verseId => saveNote(verseId, '')}
                 onDeleteQaEntry={deleteQaEntry}
                 onUpdateReminder={updateReminder}
+                onGoToToday={() => setActiveTab('today')}
                 onGoToAskGita={() => setActiveTab('ask')}
-                cloudBackup={cloudBackup}
               />
             )}
           </>
@@ -375,20 +469,38 @@ export default function App() {
 
       {/* Floating Compact Human Recitation Bar */}
       {activeAudioVerse && !selectedVerse && (
-        <div className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] md:bottom-5 right-4 left-4 md:left-auto md:w-96 z-40 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 py-3 shadow-lg flex items-center justify-between gap-3">
+        <div className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] md:bottom-5 right-4 left-4 md:left-auto md:w-[26rem] z-40 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 sm:px-4 py-3 shadow-lg flex items-center justify-between gap-2.5">
           <button
             type="button"
-            onClick={() => setSelectedVerseId(activeAudioVerse.id)}
+            onClick={() => handleOpenVerse(activeAudioVerse)}
             className="text-left min-w-0 flex-1 cursor-pointer"
           >
-            <p className="text-xs font-medium text-[var(--accent-primary)] tabular-nums">
-              {t.reader.miniPlayerLabel(activeAudioVerse.id)}
+            <p className="text-xs font-medium text-[var(--accent-primary)] tabular-nums truncate">
+              {audioState.queueActive
+                ? t.reader.miniPlayerQueueLabel(
+                    audioState.queueLabel || '',
+                    audioState.queueIndex + 1,
+                    audioState.queueTotal,
+                    activeAudioVerse.id,
+                  )
+                : t.reader.miniPlayerLabel(activeAudioVerse.id)}
             </p>
             <p className="font-devanagari text-xs text-[var(--text-secondary)] truncate mt-0.5">
               {activeAudioVerse.sanskrit.replace(/\n+/g, ' ')}
             </p>
           </button>
           <div className="flex items-center gap-1 shrink-0">
+            {audioState.queueActive && (
+              <button
+                type="button"
+                onClick={skipPrevInQueue}
+                disabled={audioState.queueIndex <= 0}
+                aria-label="Previous shlok recitation"
+                className="min-h-[38px] min-w-[34px] flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <SkipBack className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => playVerse(activeAudioVerse)}
@@ -403,11 +515,22 @@ export default function App() {
                 <Play className="w-4 h-4 ml-0.5" />
               )}
             </button>
+            {audioState.queueActive && (
+              <button
+                type="button"
+                onClick={skipNextInQueue}
+                disabled={audioState.queueIndex >= audioState.queueTotal - 1}
+                aria-label="Next shlok recitation"
+                className="min-h-[38px] min-w-[34px] flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <SkipForward className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={stopAudio}
               aria-label="Stop recitation"
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="min-h-[38px] min-w-[34px] flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -476,7 +599,6 @@ export default function App() {
         browseAllEnabled={store.browseAllEnabled}
         onToggleBrowseAll={toggleBrowseAll}
         onOpenSources={() => setSourcesOpen(true)}
-        cloudBackup={cloudBackup}
       />
 
       <SourcesModal

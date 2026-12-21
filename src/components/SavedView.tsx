@@ -10,7 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {getStrings, HONORARY_SOURCES} from '../data/uiStrings';
-import type {CloudBackupController} from '../hooks/useGitaStore';
+import {showGeetaReminderNotification} from '../lib/notifications';
 import type {
   AskGitaEntry,
   GitaVerse,
@@ -19,7 +19,6 @@ import type {
   StreakData,
   VerseNote,
 } from '../types/gita';
-import {CloudBackupCard} from './CloudBackupCard';
 
 type SavedSubTab = 'bookmarks' | 'notes' | 'qa' | 'reminders' | 'sources';
 
@@ -32,17 +31,19 @@ interface SavedViewProps {
   streak: StreakData;
   readCount: number;
   totalVerses: number;
+  journeyDay?: number;
+  previewVerse?: GitaVerse | null;
   prefs: ReadingPreferences;
   onOpenVerse: (verse: GitaVerse) => void;
   onToggleBookmark: (verseId: string) => void;
   onDeleteNote: (verseId: string) => void;
   onDeleteQaEntry: (id: string) => void;
   onUpdateReminder: (patch: Partial<ReminderConfig>) => void;
+  onGoToToday?: () => void;
   onGoToAskGita: () => void;
-  cloudBackup: CloudBackupController;
 }
 
-function downloadDailyCalendarIcs(timeStr: string) {
+function getNextReminderDates(timeStr: string): {start: Date; end: Date} {
   const [hourStr, minStr] = timeStr.split(':');
   const parsedHour = Number(hourStr);
   const parsedMin = Number(minStr);
@@ -59,37 +60,84 @@ function downloadDailyCalendarIcs(timeStr: string) {
     0,
   );
   const end = new Date(start.getTime() + 15 * 60 * 1000);
+  return {start, end};
+}
 
-  const formatIcsLocal = (dt: Date) => {
-    const y = dt.getFullYear();
-    const mo = String(dt.getMonth() + 1).padStart(2, '0');
-    const d = String(dt.getDate()).padStart(2, '0');
-    const hh = String(dt.getHours()).padStart(2, '0');
-    const mm = String(dt.getMinutes()).padStart(2, '0');
-    return `${y}${mo}${d}T${hh}${mm}00`;
-  };
+function formatCalendarLocalStamp(dt: Date): string {
+  const y = dt.getFullYear();
+  const mo = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mm = String(dt.getMinutes()).padStart(2, '0');
+  return `${y}${mo}${d}T${hh}${mm}00`;
+}
 
-  const ics = [
+function getSafeAppTodayUrl(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const parsed = new URL(window.location.origin);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return `${parsed.origin}/?tab=today`;
+    }
+  } catch {
+    // Ignore invalid URL
+  }
+  return '';
+}
+
+function buildGoogleCalendarUrl(timeStr: string, isHi: boolean): string {
+  const {start, end} = getNextReminderDates(timeStr);
+  const dates = `${formatCalendarLocalStamp(start)}/${formatCalendarLocalStamp(end)}`;
+  const appUrl = getSafeAppTodayUrl();
+  const title = isHi
+    ? 'गीता दर्शन — आज के १० भगवद्गीता श्लोक'
+    : 'Geeta Darshan — Today’s 10 Bhagavad Geeta Shloks';
+  const details = isHi
+    ? `आज के १० भगवद्गीता श्लोक पढ़ने और संस्कृत सस्वर पाठ सुनने के लिए कुछ शांत मिनट निकालें।${appUrl ? `\n\nखोलें: ${appUrl}` : ''}`
+    : `Take a few peaceful minutes for today’s 10 Bhagavad Geeta shloks, Sanskrit chanting, and quiet reflection.${appUrl ? `\n\nOpen Geeta Darshan: ${appUrl}` : ''}`;
+
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: title,
+    dates,
+    recur: 'RRULE:FREQ=DAILY',
+    details,
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+function downloadDailyCalendarIcs(timeStr: string, isHi: boolean) {
+  const {start, end} = getNextReminderDates(timeStr);
+  const appUrl = getSafeAppTodayUrl();
+  const summary = isHi
+    ? 'गीता दर्शन — आज के १० भगवद्गीता श्लोक'
+    : 'Geeta Darshan — Today’s 10 Bhagavad Geeta Shloks';
+  const description = isHi
+    ? `आज के १० भगवद्गीता श्लोक पढ़ने और संस्कृत सस्वर पाठ सुनने के लिए गीता दर्शन खोलें।${appUrl ? ` ${appUrl}` : ''}`
+    : `Open Geeta Darshan for your daily 10 unlocked Bhagavad Geeta shloks, Sanskrit chanting, and quiet reflection.${appUrl ? ` ${appUrl}` : ''}`;
+
+  const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//Geeta Darshan//Daily Shlok Reminder//EN',
     'BEGIN:VEVENT',
     `UID:geeta-darshan-daily-${Date.now()}@geetadarshan.local`,
-    `DTSTART:${formatIcsLocal(start)}`,
-    `DTEND:${formatIcsLocal(end)}`,
+    `DTSTART:${formatCalendarLocalStamp(start)}`,
+    `DTEND:${formatCalendarLocalStamp(end)}`,
     'RRULE:FREQ=DAILY',
-    'SUMMARY:Geeta Darshan — Today’s 10 Bhagavad Geeta Shloks',
-    'DESCRIPTION:Open Geeta Darshan for your daily 10 unlocked Bhagavad Geeta shloks, human Sanskrit chanting, and quiet reflection.',
+    `SUMMARY:${summary}`,
+    `DESCRIPTION:${description}`,
+    ...(appUrl ? [`URL:${appUrl}`] : []),
     'BEGIN:VALARM',
     'TRIGGER:-PT0M',
     'ACTION:DISPLAY',
-    'DESCRIPTION:Time for today’s 10 Bhagavad Geeta shloks',
+    `DESCRIPTION:${summary}`,
     'END:VALARM',
     'END:VEVENT',
     'END:VCALENDAR',
-  ].join('\r\n');
+  ];
 
-  const blob = new Blob([ics], {type: 'text/calendar;charset=utf-8'});
+  const blob = new Blob([lines.join('\r\n')], {type: 'text/calendar;charset=utf-8'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -109,14 +157,16 @@ export const SavedView: React.FC<SavedViewProps> = ({
   streak,
   readCount,
   totalVerses,
+  journeyDay,
+  previewVerse,
   prefs,
   onOpenVerse,
   onToggleBookmark,
   onDeleteNote,
   onDeleteQaEntry,
   onUpdateReminder,
+  onGoToToday,
   onGoToAskGita,
-  cloudBackup,
 }) => {
   const [subTab, setSubTab] = useState<SavedSubTab>('bookmarks');
   const [notifyStatus, setNotifyStatus] = useState<string | null>(null);
@@ -195,25 +245,20 @@ export const SavedView: React.FC<SavedViewProps> = ({
       return;
     }
 
-    const title = isHiUi
-      ? 'गीता दर्शन — आज के १० श्लोक तैयार हैं'
-      : 'Geeta Darshan — Daily Shlok Reminder';
-    const options: NotificationOptions = {
-      body: isHiUi
-        ? 'आज के १० भगवद्गीता श्लोक पढ़ने और सुनने के लिए ५ शांत मिनट निकालें।'
-        : 'Your 10 daily Bhagavad Geeta shloks are ready for quiet reading and chanting.',
-      icon: '/pwa-192x192.png',
-      badge: '/pwa-192x192.png',
-      tag: 'geeta-test-reminder',
-    };
-
     try {
-      const reg = await navigator.serviceWorker?.getRegistration();
-      if (reg && 'showNotification' in reg) {
-        await reg.showNotification(title, options);
-      } else {
-        new Notification(title, options);
-      }
+      await showGeetaReminderNotification({
+        uiLocale: prefs.uiLocale,
+        tag: 'geeta-test-reminder',
+        journeyDay,
+        previewVerse,
+        onFallbackClick: tab => {
+          if (tab === 'ask') {
+            onGoToAskGita();
+          } else {
+            onGoToToday?.();
+          }
+        },
+      });
       setNotifyStatus(isHiUi ? 'परीक्षण रिमाइंडर भेज दिया गया है।' : 'A test reminder has been sent.');
     } catch {
       setNotifyStatus(
@@ -265,8 +310,6 @@ export const SavedView: React.FC<SavedViewProps> = ({
           ))}
         </div>
       </header>
-
-      <CloudBackupCard cloudBackup={cloudBackup} locale={prefs.uiLocale} />
 
       {subTab === 'bookmarks' && (
         <section>
@@ -450,29 +493,17 @@ export const SavedView: React.FC<SavedViewProps> = ({
       {subTab === 'reminders' && (
         <section className="max-w-2xl space-y-6">
           <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-4 sm:p-6 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-              <div className="min-w-0">
-                <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)] flex items-center gap-2">
-                  <Bell className="w-5 h-5 text-[var(--accent-primary)] shrink-0" />
-                  <span>{t.saved.reminderTitle}</span>
-                </h2>
-                <p className="text-sm text-[var(--text-secondary)] mt-1">
-                  {t.saved.reminderDesc}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleEnableNotifications}
-                className={`w-full sm:w-auto min-h-[42px] px-4 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
-                  reminder.enabled
-                    ? 'bg-[var(--accent-indigo)] text-white'
-                    : 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:bg-[var(--accent-primary-hover)]'
-                }`}
-              >
-                {reminder.enabled ? t.saved.reminderOn : t.saved.enablePush}
-              </button>
+            <div className="min-w-0">
+              <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                <Bell className="w-5 h-5 text-[var(--accent-primary)] shrink-0" />
+                <span>{t.saved.reminderTitle}</span>
+              </h2>
+              <p className="text-sm text-[var(--text-secondary)] mt-1">
+                {t.saved.reminderDesc}
+              </p>
             </div>
 
+            {/* Time Picker & Quick Presets */}
             <div className="pt-4 border-t border-[var(--border-hairline)] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <label
@@ -506,29 +537,70 @@ export const SavedView: React.FC<SavedViewProps> = ({
                   </button>
                 ))}
               </div>
+            </div>
 
-              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={handleTestNotification}
-                  className="w-full sm:w-auto min-h-[42px] px-4 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+            {/* Primary Closed-App Phone Calendar Alarm */}
+            <div className="pt-4 border-t border-[var(--border-hairline)] space-y-3">
+              <div>
+                <p className="text-sm font-semibold text-[var(--text-primary)]">
+                  {t.saved.phoneAlarmTitle}
+                </p>
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-relaxed">
+                  {t.saved.phoneAlarmDesc}
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
+                <a
+                  href={buildGoogleCalendarUrl(reminder.time, isHiUi)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[var(--accent-primary)] text-xs font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-primary-hover)] transition-colors"
                 >
-                  {t.saved.testNotification}
-                </button>
+                  <CalendarPlus className="w-4 h-4 shrink-0" />
+                  <span>{t.saved.addGoogleCalendar}</span>
+                  <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" />
+                </a>
                 <button
                   type="button"
                   onClick={() => {
-                    downloadDailyCalendarIcs(reminder.time);
+                    downloadDailyCalendarIcs(reminder.time, isHiUi);
                     setNotifyStatus(
                       isHiUi
                         ? 'कैलेंडर रिमाइंडर फ़ाइल डाउनलोड हो गई है — दैनिक रिमाइंडर जोड़ने के लिए इसे खोलें।'
                         : 'Calendar reminder file downloaded — open it to add your daily reminder.',
                     );
                   }}
-                  className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+                  className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
                 >
                   <CalendarPlus className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
                   <span>{t.saved.addCalendar}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Secondary In-App Notification */}
+            <div className="pt-4 border-t border-[var(--border-hairline)] space-y-3">
+              <p className="text-xs font-medium text-[var(--text-muted)]">
+                {t.saved.inAppTitle}
+              </p>
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={handleEnableNotifications}
+                  className={`w-full sm:w-auto min-h-[42px] px-4 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                    reminder.enabled
+                      ? 'bg-[var(--accent-indigo)] text-white'
+                      : 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                  }`}
+                >
+                  {reminder.enabled ? t.saved.reminderOn : t.saved.enablePush}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTestNotification}
+                  className="w-full sm:w-auto min-h-[42px] px-4 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+                >
+                  {t.saved.testNotification}
                 </button>
               </div>
 

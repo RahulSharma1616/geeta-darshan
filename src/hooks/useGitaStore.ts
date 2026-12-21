@@ -1,19 +1,5 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {onAuthStateChanged, type User} from 'firebase/auth';
-import {
-  auth,
-  deleteCloudNote,
-  deleteCloudQaEntry,
-  isOfflineFirestoreError,
-  loadCloudBackup,
-  sanitizeFirestoreId,
-  saveCloudNote,
-  saveCloudProfile,
-  saveCloudQaEntry,
-  signInWithGoogleAccount,
-  signOutGoogleAccount,
-  type CloudProfileData,
-} from '../lib/firebase';
+import {useCallback, useEffect, useMemo, useState} from 'react';
+import {showGeetaReminderNotification} from '../lib/notifications';
 import type {
   AskGitaEntry,
   ReadingPreferences,
@@ -35,32 +21,6 @@ interface PersistedState {
   reminder: ReminderConfig;
   streak: StreakData;
   prefs: ReadingPreferences;
-}
-
-export type CloudSyncStatus =
-  | 'signed-out'
-  | 'restoring'
-  | 'saving'
-  | 'synced'
-  | 'offline'
-  | 'error';
-
-export interface CloudBackupUser {
-  uid: string;
-  displayName: string | null;
-  email: string | null;
-  photoURL: string | null;
-}
-
-export interface CloudBackupController {
-  user: CloudBackupUser | null;
-  authReady: boolean;
-  status: CloudSyncStatus;
-  lastSyncedAt: string | null;
-  errorMessage: string | null;
-  signIn: () => Promise<void>;
-  signOut: () => Promise<void>;
-  syncNow: () => Promise<void>;
 }
 
 export function getLocalDateKey(date: Date = new Date()): string {
@@ -143,86 +103,10 @@ function loadInitialState(): PersistedState {
   }
 }
 
-function extractCloudProfile(state: PersistedState): CloudProfileData {
-  return {
-    journeyStartDate: state.journeyStartDate,
-    bonusUnlockDays: state.bonusUnlockDays,
-    browseAllEnabled: state.browseAllEnabled,
-    readVerseIds: state.readVerseIds,
-    bookmarks: state.bookmarks,
-    streak: state.streak,
-    reminder: {
-      enabled: state.reminder.enabled,
-      time: state.reminder.time,
-    },
-    prefs: state.prefs,
-  };
-}
-
-function hashProfile(profile: CloudProfileData): string {
-  return JSON.stringify(profile);
-}
-
-function mergeUniqueStrings(primary: string[], secondary: string[], maxLen: number): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of [...primary, ...secondary]) {
-    if (!seen.has(item)) {
-      seen.add(item);
-      out.push(item);
-      if (out.length >= maxLen) break;
-    }
-  }
-  return out;
-}
-
-function mergeStreaks(local: StreakData, cloud: StreakData): StreakData {
-  const longestStreak = Math.max(local.longestStreak, cloud.longestStreak);
-  if (!local.lastReadDate && !cloud.lastReadDate) {
-    return {
-      currentStreak: Math.max(local.currentStreak, cloud.currentStreak),
-      longestStreak,
-      lastReadDate: null,
-    };
-  }
-  if (!local.lastReadDate) return {...cloud, longestStreak};
-  if (!cloud.lastReadDate) return {...local, longestStreak};
-  if (cloud.lastReadDate > local.lastReadDate) {
-    return {...cloud, longestStreak};
-  }
-  if (local.lastReadDate > cloud.lastReadDate) {
-    return {...local, longestStreak};
-  }
-  return {
-    currentStreak: Math.max(local.currentStreak, cloud.currentStreak),
-    longestStreak,
-    lastReadDate: cloud.lastReadDate,
-  };
-}
-
 export function useGitaStore(totalVerses: number) {
   const [store, setStore] = useState<PersistedState>(loadInitialState);
   const [todayKey, setTodayKey] = useState<string>(getLocalDateKey());
   const [countdownLabel, setCountdownLabel] = useState<string>('');
-
-  // Cloud backup & restore state
-  const [cloudUser, setCloudUser] = useState<CloudBackupUser | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('signed-out');
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
-  const [syncError, setSyncError] = useState<string | null>(null);
-
-  const storeRef = useRef<PersistedState>(store);
-  storeRef.current = store;
-
-  const activeUidRef = useRef<string | null>(null);
-  const cloudProfileExistsRef = useRef(false);
-  const cloudBootstrappedRef = useRef(false);
-  const cloudNoteIdsRef = useRef<Set<string>>(new Set());
-  const cloudQaIdsRef = useRef<Set<string>>(new Set());
-  const noteSyncQueueRef = useRef<Map<string, Promise<void>>>(new Map());
-  const lastSavedProfileHashRef = useRef<string>('');
-  const syncTimerRef = useRef<number | null>(null);
 
   // Persist changes to localStorage
   useEffect(() => {
@@ -232,266 +116,6 @@ export function useGitaStore(totalVerses: number) {
       // Ignore storage quota issues
     }
   }, [store]);
-
-  const hydrateAndSyncAccount = useCallback(async (uid: string) => {
-    setSyncStatus('restoring');
-    setSyncError(null);
-    cloudBootstrappedRef.current = false;
-
-    try {
-      const snapshot = await loadCloudBackup(uid);
-      // Bail if user signed out or switched accounts mid-flight
-      if (activeUidRef.current !== uid) return;
-
-      const local = storeRef.current;
-
-      if (snapshot.exists && snapshot.profile) {
-        const cloudProf = snapshot.profile;
-        const mergedJourneyStart =
-          local.journeyStartDate && local.journeyStartDate < cloudProf.journeyStartDate
-            ? local.journeyStartDate
-            : cloudProf.journeyStartDate;
-
-        const mergedReadIds = mergeUniqueStrings(cloudProf.readVerseIds, local.readVerseIds, 701);
-        const mergedBookmarks = mergeUniqueStrings(cloudProf.bookmarks, local.bookmarks, 701);
-        const mergedStreak = mergeStreaks(local.streak, cloudProf.streak);
-
-        // Merge notes: keep newer timestamp if present on both devices
-        const mergedNotes: Record<string, VerseNote> = {...snapshot.notes};
-        const notesToPush: {verseId: string; text: string; exists: boolean}[] = [];
-
-        for (const [verseId, localNote] of Object.entries(local.notes)) {
-          const cloudNote = snapshot.notes[verseId];
-          if (!cloudNote) {
-            mergedNotes[verseId] = localNote;
-            notesToPush.push({verseId, text: localNote.text, exists: false});
-          } else if (localNote.updatedAt > cloudNote.updatedAt && localNote.text !== cloudNote.text) {
-            mergedNotes[verseId] = localNote;
-            notesToPush.push({verseId, text: localNote.text, exists: true});
-          }
-        }
-
-        // Merge Q&A entries by sanitized document ID
-        const qaBySanitizedId = new Map<string, AskGitaEntry>();
-        for (const entry of snapshot.qaHistory) {
-          qaBySanitizedId.set(sanitizeFirestoreId(entry.id), entry);
-        }
-        const qaToPush: AskGitaEntry[] = [];
-        for (const entry of local.qaHistory) {
-          const sid = sanitizeFirestoreId(entry.id);
-          if (!qaBySanitizedId.has(sid)) {
-            qaBySanitizedId.set(sid, entry);
-            qaToPush.push(entry);
-          }
-        }
-        const mergedQa = Array.from(qaBySanitizedId.values())
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-          .slice(0, 30);
-
-        const mergedState: PersistedState = {
-          ...local,
-          journeyStartDate: mergedJourneyStart,
-          bonusUnlockDays: Math.min(100, Math.max(local.bonusUnlockDays, cloudProf.bonusUnlockDays)),
-          browseAllEnabled: cloudProf.browseAllEnabled,
-          readVerseIds: mergedReadIds,
-          bookmarks: mergedBookmarks,
-          streak: mergedStreak,
-          reminder: {
-            ...local.reminder,
-            enabled: cloudProf.reminder.enabled,
-            time: cloudProf.reminder.time,
-          },
-          prefs: cloudProf.prefs,
-          notes: mergedNotes,
-          qaHistory: mergedQa,
-        };
-
-        cloudProfileExistsRef.current = true;
-        cloudNoteIdsRef.current = new Set(Object.keys(snapshot.notes));
-        cloudQaIdsRef.current = new Set(
-          snapshot.qaHistory.map(item => sanitizeFirestoreId(item.id)),
-        );
-
-        const mergedProfile = extractCloudProfile(mergedState);
-        const cloudHash = hashProfile(cloudProf);
-        const mergedHash = hashProfile(mergedProfile);
-        lastSavedProfileHashRef.current = mergedHash;
-
-        setStore(mergedState);
-
-        // Push any local-only progress back to cloud so both devices stay in sync
-        if (mergedHash !== cloudHash) {
-          await saveCloudProfile(uid, mergedProfile, true);
-        }
-
-        for (const noteItem of notesToPush) {
-          await saveCloudNote(uid, noteItem.verseId, noteItem.text, noteItem.exists);
-          cloudNoteIdsRef.current.add(noteItem.verseId);
-        }
-
-        for (const qaItem of qaToPush.slice(0, 30)) {
-          const savedId = await saveCloudQaEntry(uid, qaItem);
-          cloudQaIdsRef.current.add(savedId);
-        }
-      } else {
-        // First time backing up this user's local study data to Firestore
-        const initialProfile = extractCloudProfile(local);
-        await saveCloudProfile(uid, initialProfile, false);
-        if (activeUidRef.current !== uid) return;
-
-        cloudProfileExistsRef.current = true;
-        lastSavedProfileHashRef.current = hashProfile(initialProfile);
-        cloudNoteIdsRef.current = new Set();
-        cloudQaIdsRef.current = new Set();
-
-        const noteEntries = Object.entries(local.notes).slice(0, 200);
-        for (const [verseId, note] of noteEntries) {
-          if (note.text.trim()) {
-            await saveCloudNote(uid, verseId, note.text, false);
-            cloudNoteIdsRef.current.add(verseId);
-          }
-        }
-
-        for (const entry of local.qaHistory.slice(0, 30)) {
-          const savedId = await saveCloudQaEntry(uid, entry);
-          cloudQaIdsRef.current.add(savedId);
-        }
-      }
-
-      if (activeUidRef.current !== uid) return;
-      cloudBootstrappedRef.current = true;
-      setSyncStatus('synced');
-      setLastSyncedAt(new Date().toISOString());
-    } catch (err) {
-      if (activeUidRef.current !== uid) return;
-      if (isOfflineFirestoreError(err) || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        setSyncStatus('offline');
-        setSyncError(null);
-      } else {
-        setSyncStatus('error');
-        setSyncError(
-          storeRef.current.prefs.uiLocale === 'hi'
-            ? 'क्लाउड बैकअप अभी सिंक नहीं हो सका। आपका डेटा इस डिवाइस पर सुरक्षित है।'
-            : 'Could not sync with cloud backup right now. Your progress remains safe on this device.',
-        );
-      }
-    }
-  }, []);
-
-  // Listen to Firebase Auth state changes
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser: User | null) => {
-      setAuthReady(true);
-      if (firebaseUser && firebaseUser.emailVerified) {
-        activeUidRef.current = firebaseUser.uid;
-        setCloudUser({
-          uid: firebaseUser.uid,
-          displayName: firebaseUser.displayName,
-          email: firebaseUser.email,
-          photoURL: firebaseUser.photoURL,
-        });
-        void hydrateAndSyncAccount(firebaseUser.uid);
-      } else {
-        activeUidRef.current = null;
-        cloudProfileExistsRef.current = false;
-        cloudBootstrappedRef.current = false;
-        cloudNoteIdsRef.current = new Set();
-        cloudQaIdsRef.current = new Set();
-        lastSavedProfileHashRef.current = '';
-        setCloudUser(null);
-        setSyncStatus('signed-out');
-        setSyncError(null);
-      }
-    });
-    return () => unsubscribe();
-  }, [hydrateAndSyncAccount]);
-
-  // Debounced automatic profile backup whenever signed-in user updates study state
-  useEffect(() => {
-    const uid = activeUidRef.current;
-    if (!uid || !cloudUser || !cloudBootstrappedRef.current) return;
-
-    const profile = extractCloudProfile(store);
-    const nextHash = hashProfile(profile);
-    if (nextHash === lastSavedProfileHashRef.current) return;
-
-    if (syncTimerRef.current) {
-      window.clearTimeout(syncTimerRef.current);
-    }
-
-    setSyncStatus('saving');
-    syncTimerRef.current = window.setTimeout(async () => {
-      if (activeUidRef.current !== uid) return;
-      try {
-        await saveCloudProfile(uid, profile, cloudProfileExistsRef.current);
-        cloudProfileExistsRef.current = true;
-        lastSavedProfileHashRef.current = nextHash;
-        setSyncStatus('synced');
-        setLastSyncedAt(new Date().toISOString());
-        setSyncError(null);
-      } catch (err) {
-        if (isOfflineFirestoreError(err) || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-          setSyncStatus('offline');
-        } else {
-          setSyncStatus('error');
-        }
-      }
-    }, 1500);
-
-    return () => {
-      if (syncTimerRef.current) {
-        window.clearTimeout(syncTimerRef.current);
-      }
-    };
-  }, [store, cloudUser]);
-
-  // Re-sync automatically when device returns online while signed in
-  useEffect(() => {
-    const onOnline = () => {
-      const uid = activeUidRef.current;
-      if (uid) {
-        void hydrateAndSyncAccount(uid);
-      }
-    };
-    window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
-  }, [hydrateAndSyncAccount]);
-
-  const handleCloudSignIn = useCallback(async () => {
-    setSyncError(null);
-    try {
-      await signInWithGoogleAccount();
-    } catch (err) {
-      const code = (err as {code?: string})?.code || '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        return;
-      }
-      setSyncError(
-        storeRef.current.prefs.uiLocale === 'hi'
-          ? 'साइन इन पूरा नहीं हो सका। कृपया पुनः प्रयास करें।'
-          : 'Sign-in did not complete. Please try again in a moment.',
-      );
-    }
-  }, []);
-
-  const handleCloudSignOut = useCallback(async () => {
-    setSyncError(null);
-    try {
-      await signOutGoogleAccount();
-    } catch {
-      setSyncError(
-        storeRef.current.prefs.uiLocale === 'hi'
-          ? 'साइन आउट नहीं हो सका। कृपया पुनः प्रयास करें।'
-          : 'Could not sign out right now. Please try again.',
-      );
-    }
-  }, []);
-
-  const handleCloudSyncNow = useCallback(async () => {
-    const uid = activeUidRef.current;
-    if (!uid) return;
-    await hydrateAndSyncAccount(uid);
-  }, [hydrateAndSyncAccount]);
 
   // Apply Parchment / Warm / Night theme class to <html>
   useEffect(() => {
@@ -545,25 +169,12 @@ export function useGitaStore(totalVerses: number) {
       if (store.reminder.lastNotifiedDate === currentKey) return;
       const [h, m] = store.reminder.time.split(':').map(Number);
       if (now.getHours() > h || (now.getHours() === h && now.getMinutes() >= m)) {
-        const isHi = store.prefs.uiLocale === 'hi';
-        const title = isHi
-          ? 'गीता दर्शन — आज के १० श्लोक तैयार हैं'
-          : 'Geeta Darshan — Today’s 10 Shloks Are Ready';
-        const options: NotificationOptions = {
-          body: isHi
-            ? 'आज के १० भगवद्गीता श्लोक पढ़ने और सुनने के लिए ५ शांत मिनट निकालें।'
-            : 'Take 5 quiet minutes to read and listen to today’s Bhagavad Gita verses.',
-          icon: '/pwa-192x192.png',
-          badge: '/pwa-192x192.png',
-          tag: 'geeta-daily-reminder',
-        };
         try {
-          const reg = await navigator.serviceWorker?.getRegistration();
-          if (reg && 'showNotification' in reg) {
-            await reg.showNotification(title, options);
-          } else {
-            new Notification(title, options);
-          }
+          await showGeetaReminderNotification({
+            uiLocale: store.prefs.uiLocale,
+            tag: 'geeta-daily-reminder',
+            journeyDay: getDaysBetween(store.journeyStartDate, currentKey) + 1 + store.bonusUnlockDays,
+          });
         } catch {
           // Ignore notification permission errors
         }
@@ -582,6 +193,8 @@ export function useGitaStore(totalVerses: number) {
     store.reminder.time,
     store.reminder.lastNotifiedDate,
     store.prefs.uiLocale,
+    store.journeyStartDate,
+    store.bonusUnlockDays,
   ]);
 
   // Compute daily unlock progress (10 shloks/day)
@@ -674,124 +287,31 @@ export function useGitaStore(totalVerses: number) {
     });
   }, []);
 
-  const ensureParentProfileReady = useCallback(async (uid: string) => {
-    if (cloudProfileExistsRef.current) return;
-    const profile = extractCloudProfile(storeRef.current);
-    await saveCloudProfile(uid, profile, false);
-    cloudProfileExistsRef.current = true;
-    lastSavedProfileHashRef.current = hashProfile(profile);
+  const saveNote = useCallback((verseId: string, text: string) => {
+    const trimmed = text.trim().slice(0, 3000);
+    setStore(prev => {
+      const nextNotes = {...prev.notes};
+      if (!trimmed) {
+        delete nextNotes[verseId];
+      } else {
+        nextNotes[verseId] = {text: trimmed, updatedAt: new Date().toISOString()};
+      }
+      return {...prev, notes: nextNotes};
+    });
   }, []);
 
-  const saveNote = useCallback(
-    (verseId: string, text: string) => {
-      const trimmed = text.trim().slice(0, 3000);
-      setStore(prev => {
-        const nextNotes = {...prev.notes};
-        if (!trimmed) {
-          delete nextNotes[verseId];
-        } else {
-          nextNotes[verseId] = {text: trimmed, updatedAt: new Date().toISOString()};
-        }
-        return {...prev, notes: nextNotes};
-      });
-
-      const uid = activeUidRef.current;
-      if (uid && cloudBootstrappedRef.current) {
-        const previous = noteSyncQueueRef.current.get(verseId) || Promise.resolve();
-        const nextTask = previous
-          .catch(() => undefined)
-          .then(async () => {
-            if (activeUidRef.current !== uid) return;
-            setSyncStatus('saving');
-            try {
-              await ensureParentProfileReady(uid);
-              if (!trimmed) {
-                if (cloudNoteIdsRef.current.has(verseId)) {
-                  await deleteCloudNote(uid, verseId);
-                  cloudNoteIdsRef.current.delete(verseId);
-                }
-              } else {
-                const exists = cloudNoteIdsRef.current.has(verseId);
-                await saveCloudNote(uid, verseId, trimmed, exists);
-                cloudNoteIdsRef.current.add(verseId);
-              }
-              setSyncStatus('synced');
-              setLastSyncedAt(new Date().toISOString());
-            } catch (err) {
-              if (isOfflineFirestoreError(err)) {
-                setSyncStatus('offline');
-              } else {
-                setSyncStatus('error');
-              }
-            }
-          });
-        noteSyncQueueRef.current.set(verseId, nextTask);
-      }
-    },
-    [ensureParentProfileReady],
-  );
-
-  const addQaEntry = useCallback(
-    (entry: AskGitaEntry) => {
-      const normalizedEntry: AskGitaEntry = {
-        ...entry,
-        id: sanitizeFirestoreId(entry.id),
-      };
-      setStore(prev => ({
-        ...prev,
-        qaHistory: [normalizedEntry, ...prev.qaHistory].slice(0, 30),
-      }));
-
-      const uid = activeUidRef.current;
-      if (uid && cloudBootstrappedRef.current) {
-        void (async () => {
-          setSyncStatus('saving');
-          try {
-            await ensureParentProfileReady(uid);
-            const savedId = await saveCloudQaEntry(uid, normalizedEntry);
-            cloudQaIdsRef.current.add(savedId);
-            setSyncStatus('synced');
-            setLastSyncedAt(new Date().toISOString());
-          } catch (err) {
-            if (isOfflineFirestoreError(err)) {
-              setSyncStatus('offline');
-            } else {
-              setSyncStatus('error');
-            }
-          }
-        })();
-      }
-    },
-    [ensureParentProfileReady],
-  );
+  const addQaEntry = useCallback((entry: AskGitaEntry) => {
+    setStore(prev => ({
+      ...prev,
+      qaHistory: [entry, ...prev.qaHistory].slice(0, 30),
+    }));
+  }, []);
 
   const deleteQaEntry = useCallback((id: string) => {
     setStore(prev => ({
       ...prev,
       qaHistory: prev.qaHistory.filter(item => item.id !== id),
     }));
-
-    const uid = activeUidRef.current;
-    if (uid && cloudBootstrappedRef.current) {
-      const sid = sanitizeFirestoreId(id);
-      if (cloudQaIdsRef.current.has(sid)) {
-        void (async () => {
-          setSyncStatus('saving');
-          try {
-            await deleteCloudQaEntry(uid, sid);
-            cloudQaIdsRef.current.delete(sid);
-            setSyncStatus('synced');
-            setLastSyncedAt(new Date().toISOString());
-          } catch (err) {
-            if (isOfflineFirestoreError(err)) {
-              setSyncStatus('offline');
-            } else {
-              setSyncStatus('error');
-            }
-          }
-        })();
-      }
-    }
   }, []);
 
   const updatePrefs = useCallback((patch: Partial<ReadingPreferences>) => {
@@ -807,29 +327,6 @@ export function useGitaStore(totalVerses: number) {
       reminder: {...prev.reminder, ...patch},
     }));
   }, []);
-
-  const cloudBackup: CloudBackupController = useMemo(
-    () => ({
-      user: cloudUser,
-      authReady,
-      status: syncStatus,
-      lastSyncedAt,
-      errorMessage: syncError,
-      signIn: handleCloudSignIn,
-      signOut: handleCloudSignOut,
-      syncNow: handleCloudSyncNow,
-    }),
-    [
-      cloudUser,
-      authReady,
-      syncStatus,
-      lastSyncedAt,
-      syncError,
-      handleCloudSignIn,
-      handleCloudSignOut,
-      handleCloudSyncNow,
-    ],
-  );
 
   return {
     store,
@@ -850,6 +347,5 @@ export function useGitaStore(totalVerses: number) {
     deleteQaEntry,
     updatePrefs,
     updateReminder,
-    cloudBackup,
   };
 }

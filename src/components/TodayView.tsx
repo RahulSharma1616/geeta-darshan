@@ -1,11 +1,14 @@
-import React, {useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
   Bookmark,
   Check,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Flame,
+  History,
   Languages,
+  ListMusic,
   LockOpen,
   Pause,
   Play,
@@ -43,6 +46,8 @@ interface TodayViewProps {
   onToggleBookmark: (verseId: string) => void;
   audioState: HumanAudioState;
   onPlayVerse: (verse: GitaVerse) => void;
+  onPlayQueue: (verses: GitaVerse[], label?: string) => void;
+  lastOpenedVerse: GitaVerse | null;
   onOpenPreferences: () => void;
   onGoToAskGita: () => void;
 }
@@ -67,6 +72,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
   onToggleBookmark,
   audioState,
   onPlayVerse,
+  onPlayQueue,
+  lastOpenedVerse,
   onOpenPreferences,
   onGoToAskGita,
 }) => {
@@ -74,15 +81,45 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const t = getStrings(prefs.uiLocale);
   const isHiUi = prefs.uiLocale === 'hi';
 
+  const totalCount = verses.length || 701;
+  const maxPossibleDay = Math.max(1, Math.ceil(totalCount / 10));
+  const maxUnlockedDay = Math.min(Math.max(1, journeyDay), maxPossibleDay);
+
+  const [viewingDay, setViewingDay] = useState<number>(maxUnlockedDay);
+  const prevMaxUnlockedDayRef = useRef<number>(maxUnlockedDay);
+
+  useEffect(() => {
+    if (maxUnlockedDay !== prevMaxUnlockedDayRef.current) {
+      prevMaxUnlockedDayRef.current = maxUnlockedDay;
+      setViewingDay(maxUnlockedDay);
+    }
+  }, [maxUnlockedDay]);
+
+  const activeDay = Math.min(Math.max(1, viewingDay), maxUnlockedDay);
+  const isViewingLatest = activeDay === maxUnlockedDay;
+
+  const getBatchRangeForDay = (day: number) => {
+    const end = Math.min(totalCount, day * 10);
+    const start = Math.max(1, end - 9);
+    return {start, end};
+  };
+
+  const activeBatchRange = isViewingLatest
+    ? todayBatchRange
+    : getBatchRangeForDay(activeDay);
+
   const todaysVerses = verses.slice(todayBatchRange.start - 1, todayBatchRange.end);
+  const activeVerses = isViewingLatest
+    ? todaysVerses
+    : verses.slice(activeBatchRange.start - 1, activeBatchRange.end);
+
   const completedToday = todaysVerses.filter(v => readSet.has(v.id)).length;
   const totalCompleted = readSet.size;
-  const totalCount = verses.length || 701;
   const overallPercent = Math.round((totalCompleted / totalCount) * 100);
   const canUnlockMore = unlockedCount < totalCount;
 
   const leadVerse =
-    todaysVerses.find(v => !readSet.has(v.id)) || todaysVerses[0] || verses[0];
+    activeVerses.find(v => !readSet.has(v.id)) || activeVerses[0] || verses[0];
   const leadChapter = leadVerse ? chaptersByNum.get(leadVerse.chapter) : undefined;
 
   return (
@@ -118,28 +155,44 @@ export const TodayView: React.FC<TodayViewProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
-            {leadVerse && (
+          <div className="space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
+              {leadVerse && (
+                <button
+                  type="button"
+                  onClick={() => onOpenVerse(leadVerse)}
+                  className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] px-5 py-2.5 text-sm font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-primary-hover)] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>
+                    {completedToday > 0 && completedToday < todaysVerses.length
+                      ? t.today.continueShlok(leadVerse.id)
+                      : t.today.beginShlok(leadVerse.id)}
+                  </span>
+                  <ChevronRight className="w-4 h-4 shrink-0" />
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => onOpenVerse(leadVerse)}
-                className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] px-5 py-2.5 text-sm font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-primary-hover)] transition-colors cursor-pointer whitespace-nowrap"
+                onClick={onGoToAskGita}
+                className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer whitespace-nowrap"
               >
-                <span>
-                  {completedToday > 0 && completedToday < todaysVerses.length
-                    ? t.today.continueShlok(leadVerse.id)
-                    : t.today.beginShlok(leadVerse.id)}
+                <span>{t.today.askLifeQuestion}</span>
+              </button>
+            </div>
+
+            {lastOpenedVerse && lastOpenedVerse.id !== leadVerse?.id && (
+              <button
+                type="button"
+                onClick={() => onOpenVerse(lastOpenedVerse)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] transition-colors cursor-pointer py-1"
+              >
+                <History className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                <span className="tabular-nums">
+                  {t.today.resumeLastShlok(lastOpenedVerse.id, lastOpenedVerse.chapter)}
                 </span>
-                <ChevronRight className="w-4 h-4 shrink-0" />
+                <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-75" />
               </button>
             )}
-            <button
-              type="button"
-              onClick={onGoToAskGita}
-              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <span>{t.today.askLifeQuestion}</span>
-            </button>
           </div>
         </div>
 
@@ -244,21 +297,55 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
       {/* Today's 10 Unlocked Shloks Deck */}
       <section>
-        <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+        <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
           <div>
             <h2
               className={`${
                 isHiUi ? 'font-devanagari' : 'font-display'
               } text-2xl sm:text-3xl font-semibold text-[var(--text-primary)]`}
             >
-              {t.today.deckTitle}
+              {isViewingLatest ? t.today.deckTitle : t.today.pastDayDeckTitle(activeDay)}
             </h2>
             <p className="text-sm text-[var(--text-muted)] mt-1 tabular-nums">
-              {t.today.deckSubtitle(journeyDay, todayBatchRange.start, todayBatchRange.end)}
+              {t.today.deckSubtitle(activeDay, activeBatchRange.start, activeBatchRange.end)}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Continuous Play All Chanting Button for Active Batch */}
+            {activeVerses.length > 0 && (() => {
+              const batchQueueLabel = t.today.queueLabel(activeDay);
+              const isBatchQueueActive =
+                audioState.queueActive && audioState.queueLabel === batchQueueLabel;
+              const isBatchPlaying = isBatchQueueActive && audioState.isPlaying;
+              return (
+                <button
+                  type="button"
+                  onClick={() => onPlayQueue(activeVerses, batchQueueLabel)}
+                  className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                    isBatchQueueActive
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
+                      : 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent-primary)]'
+                  }`}
+                >
+                  {isBatchPlaying ? (
+                    <Pause className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <ListMusic
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        isBatchQueueActive ? '' : 'text-[var(--accent-primary)]'
+                      }`}
+                    />
+                  )}
+                  <span>
+                    {isBatchQueueActive
+                      ? t.today.pauseAllBatch(audioState.queueIndex + 1, audioState.queueTotal)
+                      : t.today.playAllBatch(activeVerses.length)}
+                  </span>
+                </button>
+              );
+            })()}
+
             {/* Quick 1-Tap Hindi / English Interface Switch */}
             <button
               type="button"
@@ -291,8 +378,75 @@ export const TodayView: React.FC<TodayViewProps> = ({
           </div>
         </div>
 
+        {/* Unlocked Day Batch Navigator (visible once Day 2+ is unlocked) */}
+        {maxUnlockedDay > 1 && (
+          <nav
+            aria-label={t.today.viewingDayLabel}
+            className="mb-5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2.5"
+          >
+            <div className="flex items-center gap-2 flex-1 sm:flex-initial min-w-0">
+              <button
+                type="button"
+                onClick={() => setViewingDay(Math.max(1, activeDay - 1))}
+                disabled={activeDay <= 1}
+                className="min-h-[40px] inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 sm:px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ChevronLeft className="w-4 h-4 shrink-0" />
+                <span>{t.today.prevBatch}</span>
+              </button>
+
+              <label htmlFor="unlocked-day-select" className="sr-only">
+                {t.today.viewingDayLabel}
+              </label>
+              <select
+                id="unlocked-day-select"
+                value={activeDay}
+                onChange={e => setViewingDay(Number(e.target.value))}
+                className="min-h-[40px] flex-1 sm:flex-initial min-w-[165px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] tabular-nums focus:border-[var(--accent-primary)] focus:outline-none cursor-pointer"
+              >
+                {Array.from({length: maxUnlockedDay}, (_, i) => i + 1).map(dayNum => {
+                  const range = getBatchRangeForDay(dayNum);
+                  const batchVerses = verses.slice(range.start - 1, range.end);
+                  const dayReadCount = batchVerses.filter(v => readSet.has(v.id)).length;
+                  return (
+                    <option key={dayNum} value={dayNum}>
+                      {t.today.dayOptionWithProgress(
+                        dayNum,
+                        range.start,
+                        range.end,
+                        dayReadCount,
+                        batchVerses.length,
+                      )}
+                    </option>
+                  );
+                })}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => setViewingDay(Math.min(maxUnlockedDay, activeDay + 1))}
+                disabled={activeDay >= maxUnlockedDay}
+                className="min-h-[40px] inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 sm:px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>{t.today.nextBatch}</span>
+                <ChevronRight className="w-4 h-4 shrink-0" />
+              </button>
+            </div>
+
+            {!isViewingLatest && (
+              <button
+                type="button"
+                onClick={() => setViewingDay(maxUnlockedDay)}
+                className="min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {t.today.jumpToLatest(maxUnlockedDay)}
+              </button>
+            )}
+          </nav>
+        )}
+
         <div className="divide-y divide-[var(--border-hairline)] border-t border-b border-[var(--border-hairline)]">
-          {todaysVerses.map(verse => {
+          {activeVerses.map(verse => {
             const chapter = chaptersByNum.get(verse.chapter);
             const isRead = readSet.has(verse.id);
             const isBookmarked = bookmarkSet.has(verse.id);
@@ -402,6 +556,34 @@ export const TodayView: React.FC<TodayViewProps> = ({
             );
           })}
         </div>
+
+        {maxUnlockedDay > 1 && (
+          <div className="mt-5 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setViewingDay(Math.max(1, activeDay - 1))}
+              disabled={activeDay <= 1}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4 shrink-0" />
+              <span>{t.today.prevBatch}</span>
+            </button>
+
+            <span className="text-xs text-[var(--text-muted)] tabular-nums">
+              {t.today.dayOption(activeDay, activeBatchRange.start, activeBatchRange.end)}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setViewingDay(Math.min(maxUnlockedDay, activeDay + 1))}
+              disabled={activeDay >= maxUnlockedDay}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            >
+              <span>{t.today.nextBatch}</span>
+              <ChevronRight className="w-4 h-4 shrink-0" />
+            </button>
+          </div>
+        )}
 
         {canUnlockMore && (
           <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-5 py-4">

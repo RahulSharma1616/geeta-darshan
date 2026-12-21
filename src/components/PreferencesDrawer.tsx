@@ -8,8 +8,6 @@ import type {
   ReadingTheme,
   UiLocale,
 } from '../types/gita';
-import type {CloudBackupController} from '../hooks/useGitaStore';
-import {CloudBackupCard} from './CloudBackupCard';
 import {PWAInstallButton} from './PWAControls';
 
 interface PreferencesDrawerProps {
@@ -20,7 +18,6 @@ interface PreferencesDrawerProps {
   browseAllEnabled: boolean;
   onToggleBrowseAll: () => void;
   onOpenSources: () => void;
-  cloudBackup: CloudBackupController;
 }
 
 const FONT_SCALES: {id: FontScale; label: string}[] = [
@@ -38,7 +35,6 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
   browseAllEnabled,
   onToggleBrowseAll,
   onOpenSources,
-  cloudBackup,
 }) => {
   useEffect(() => {
     if (!open) return;
@@ -296,7 +292,6 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
           </div>
 
           <div className="pt-4 border-t border-[var(--border-hairline)] flex flex-col gap-3">
-            <CloudBackupCard cloudBackup={cloudBackup} locale={prefs.uiLocale} compact />
             <PWAInstallButton locale={prefs.uiLocale} />
             <button
               type="button"

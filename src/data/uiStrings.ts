@@ -145,6 +145,26 @@ const EN = {
     midnightNotice: (countdown: string) =>
       `Your next 10 shloks will gently open at midnight (in ${countdown || 'a little while'}).`,
     advanceDay: (nextDay: number) => `Advance to Day ${nextDay} now`,
+    pastDayDeckTitle: (day: number) => `Day ${day} Unlocked Shloks`,
+    prevBatch: 'Prev 10',
+    nextBatch: 'Next 10',
+    dayOption: (day: number, start: number, end: number) => `Day ${day} · Shloks ${start}–${end}`,
+    dayOptionWithProgress: (
+      day: number,
+      start: number,
+      end: number,
+      readCount: number,
+      batchTotal: number,
+    ) =>
+      readCount >= batchTotal && batchTotal > 0
+        ? `Day ${day} · ${start}–${end} · ✓ Done`
+        : `Day ${day} · ${start}–${end} (${readCount}/${batchTotal} read)`,
+    jumpToLatest: (day: number) => `Latest (Day ${day})`,
+    viewingDayLabel: 'Choose an unlocked day',
+    playAllBatch: (count: number) => `Play All ${count}`,
+    pauseAllBatch: (current: number, total: number) => `Playing ${current}/${total}`,
+    queueLabel: (day: number) => `Day ${day}`,
+    resumeLastShlok: (id: string, ch: number) => `Resume Shlok ${id} · Ch. ${ch}`,
   },
   chapters: {
     kicker: (count: number) => `18 Adhyayas · ${count} Shloks · Ready anytime`,
@@ -253,15 +273,20 @@ const EN = {
     readBg: (id: string) => `Read BG ${id}`,
     reminderTitle: 'Daily Study Reminder',
     reminderDesc:
-      'Receive a gentle daily reminder whenever you would like to sit with today’s 10 shloks.',
-    reminderOn: 'Reminder On',
-    enablePush: 'Turn On Daily Reminder',
+      'Choose your peaceful daily time for today’s 10 Bhagavad Geeta shloks.',
+    reminderOn: 'In-App Alert On',
+    enablePush: 'Turn On In-App Alert',
     preferredTime: 'Preferred Daily Time',
-    testNotification: 'Send Test Reminder',
-    addCalendar: 'Add to Phone Calendar',
+    testNotification: 'Send Test Alert',
+    phoneAlarmTitle: 'Works Even When App Is Closed & Offline',
+    phoneAlarmDesc:
+      'Add a repeating daily alarm to your phone calendar—tap it anytime to return straight to today’s 10 shloks.',
+    addGoogleCalendar: 'Add to Google Calendar',
+    addCalendar: 'Apple / Phone Calendar (.ics)',
+    inAppTitle: 'In-App Notification (While App Is Open)',
     permissionStatus: '',
     reminderNote:
-      'For reliable daily reminders on your phone even when the app is closed, you can also add this reminder to your calendar.',
+      'In-app alerts appear whenever Geeta Darshan is open. For guaranteed daily alarms even when the app is closed, use Google Calendar or Apple / Phone Calendar above.',
     presets: [
       {label: 'Dawn 06:30', time: '06:30'},
       {label: 'Morning 08:00', time: '08:00'},
@@ -295,7 +320,11 @@ const EN = {
     next: 'Next',
     completed: 'Completed',
     markAsRead: 'Mark as Read',
+    autoMarkOnNext: 'Auto-mark read on Next',
+    swipeHint: 'Swipe left or right to change shlok',
     miniPlayerLabel: (id: string) => `Sanskrit Chanting · BG ${id}`,
+    miniPlayerQueueLabel: (label: string, current: number, total: number, id: string) =>
+      `${label} · ${current}/${total} · BG ${id}`,
     shareWhatsApp: 'Share Card on WhatsApp',
     copyShlok: 'Copy Shlok',
     copiedShlok: 'Shlok Copied',
@@ -313,20 +342,6 @@ const EN = {
     shareCardDesktopHint:
       'Your shlok card image is saved and the polite message with the app link has been copied—simply attach the image and paste in WhatsApp.',
     generatingCard: 'Preparing your shlok card...',
-  },
-  cloudBackup: {
-    title: 'Automatic Backup & Restore',
-    signedOutDesc:
-      'Sign in with Google to automatically save and restore your bookmarks, reading progress, notes, and saved Ask Geeta reflections across devices. You can also continue reading peacefully without signing in.',
-    signInCta: 'Sign in with Google for Auto-Backup',
-    signedInLabel: 'Signed in as',
-    statusRestoring: 'Restoring your saved study...',
-    statusSaving: 'Saving your latest progress...',
-    statusSynced: 'Automatically saved & restored to your account',
-    statusOffline: 'Offline right now — changes will sync automatically when you reconnect',
-    statusError: 'Could not reach backup right now — your data is safe on this device',
-    syncNow: 'Sync Now',
-    signOut: 'Sign Out',
   },
   prefs: {
     title: 'Reading Preferences',
@@ -442,6 +457,26 @@ const HI: typeof EN = {
     midnightNotice: (countdown: string) =>
       `आपके अगले १० श्लोक मध्यरात्रि को (${countdown || 'शीघ्र'} में) तैयार मिलेंगे।`,
     advanceDay: (nextDay: number) => `अभी दिन ${nextDay} खोलें`,
+    pastDayDeckTitle: (day: number) => `दिन ${day} के उपलब्ध श्लोक`,
+    prevBatch: 'पिछले १०',
+    nextBatch: 'अगले १०',
+    dayOption: (day: number, start: number, end: number) => `दिन ${day} · श्लोक ${start}–${end}`,
+    dayOptionWithProgress: (
+      day: number,
+      start: number,
+      end: number,
+      readCount: number,
+      batchTotal: number,
+    ) =>
+      readCount >= batchTotal && batchTotal > 0
+        ? `दिन ${day} · ${start}–${end} · ✓ पूर्ण`
+        : `दिन ${day} · ${start}–${end} (${readCount}/${batchTotal} पूर्ण)`,
+    jumpToLatest: (day: number) => `नवीनतम (दिन ${day})`,
+    viewingDayLabel: 'उपलब्ध दिन चुनें',
+    playAllBatch: (count: number) => `सभी ${count} सुनें`,
+    pauseAllBatch: (current: number, total: number) => `चल रहा है ${current}/${total}`,
+    queueLabel: (day: number) => `दिन ${day}`,
+    resumeLastShlok: (id: string, ch: number) => `श्लोक ${id} से आगे पढ़ें · अध्याय ${ch}`,
   },
   chapters: {
     kicker: (count: number) => `18 अध्याय · ${count} श्लोक · कभी भी पढ़ने के लिए उपलब्ध`,
@@ -549,15 +584,20 @@ const HI: typeof EN = {
     openAskGita: 'गीता से पूछें खोलें',
     readBg: (id: string) => `श्लोक ${id} पढ़ें`,
     reminderTitle: 'दैनिक स्वाध्याय रिमाइंडर',
-    reminderDesc: 'प्रतिदिन के १० श्लोक पढ़ने के लिए अपनी पसंदीदा वेला में सौम्य रिमाइंडर पाएँ।',
-    reminderOn: 'रिमाइंडर चालू है',
-    enablePush: 'दैनिक रिमाइंडर चालू करें',
+    reminderDesc: 'आज के १० भगवद्गीता श्लोक पढ़ने के लिए अपनी पसंदीदा शांत वेला चुनें।',
+    reminderOn: 'इन-ऐप सूचना चालू',
+    enablePush: 'इन-ऐप सूचना चालू करें',
     preferredTime: 'दैनिक समय चुनें',
-    testNotification: 'परीक्षण रिमाइंडर भेजें',
-    addCalendar: 'फ़ोन कैलेंडर में जोड़ें',
+    testNotification: 'परीक्षण सूचना भेजें',
+    phoneAlarmTitle: 'ऐप बंद होने व ऑफ़लाइन होने पर भी काम करता है',
+    phoneAlarmDesc:
+      'अपने फ़ोन कैलेंडर में दैनिक रिमाइंडर जोड़ें — सूचना पर टैप करके सीधे आज के १० श्लोकों पर लौटें।',
+    addGoogleCalendar: 'Google कैलेंडर में जोड़ें',
+    addCalendar: 'Apple / फ़ोन कैलेंडर (.ics)',
+    inAppTitle: 'इन-ऐप सूचना (जब ऐप खुला हो)',
     permissionStatus: '',
     reminderNote:
-      'ऐप बंद होने पर भी समय पर याद दिलाने के लिए आप इसे अपने फ़ोन के कैलेंडर में भी जोड़ सकते हैं।',
+      'इन-ऐप सूचना तब दिखाई देती है जब गीता दर्शन खुला हो। ऐप बंद होने पर भी समय पर याद दिलाने के लिए ऊपर दिए Google या फ़ोन कैलेंडर का उपयोग करें।',
     presets: [
       {label: 'प्रातः 06:30', time: '06:30'},
       {label: 'सुबह 08:00', time: '08:00'},
@@ -590,7 +630,11 @@ const HI: typeof EN = {
     next: 'अगला',
     completed: 'पूर्ण हुआ',
     markAsRead: 'पढ़ा हुआ चिह्नित करें',
+    autoMarkOnNext: 'अगले श्लोक पर स्वतः पूर्ण मानें',
+    swipeHint: 'अगले/पिछले श्लोक के लिए बाएँ या दाएँ स्वाइप करें',
     miniPlayerLabel: (id: string) => `संस्कृत सस्वर पाठ · श्लोक ${id}`,
+    miniPlayerQueueLabel: (label: string, current: number, total: number, id: string) =>
+      `${label} · ${current}/${total} · श्लोक ${id}`,
     shareWhatsApp: 'WhatsApp पर कार्ड साझा करें',
     copyShlok: 'श्लोक कॉपी करें',
     copiedShlok: 'श्लोक कॉपी हो गया',
@@ -608,20 +652,6 @@ const HI: typeof EN = {
     shareCardDesktopHint:
       'श्लोक कार्ड सहेजा गया है और ऐप लिंक सहित विनम्र संदेश कॉपी हो गया है — कृपया WhatsApp में इमेज जोड़कर संदेश पेस्ट करें।',
     generatingCard: 'आपका श्लोक कार्ड तैयार हो रहा है...',
-  },
-  cloudBackup: {
-    title: 'स्वतः बैकअप एवं पुनर्प्राप्ति',
-    signedOutDesc:
-      'अपने बुकमार्क, पठन प्रगति, व्यक्तिगत नोट्स और सहेजे गए ‘गीता से पूछें’ मार्गदर्शन को अपने सभी डिवाइस पर स्वतः सुरक्षित व पुनर्प्राप्त करने के लिए Google से साइन इन करें। आप बिना साइन इन किए भी शांति से स्वाध्याय जारी रख सकते हैं।',
-    signInCta: 'स्वतः बैकअप के लिए Google से साइन इन करें',
-    signedInLabel: 'साइन इन खाता',
-    statusRestoring: 'आपका सहेजा गया स्वाध्याय पुनर्प्राप्त हो रहा है...',
-    statusSaving: 'आपकी नवीनतम प्रगति सहेजी जा रही है...',
-    statusSynced: 'आपके खाते में स्वतः सुरक्षित और सिंक है',
-    statusOffline: 'अभी ऑफ़लाइन हैं — इंटरनेट जुड़ते ही प्रगति स्वतः सहेजी जाएगी',
-    statusError: 'अभी बैकअप से जुड़ाव नहीं हो सका — आपका डेटा इस डिवाइस पर सुरक्षित है',
-    syncNow: 'अभी सिंक करें',
-    signOut: 'साइन आउट',
   },
   prefs: {
     title: 'पठन सेटिंग्स',

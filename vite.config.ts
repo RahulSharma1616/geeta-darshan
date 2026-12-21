@@ -44,8 +44,23 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'Read Today’s 10 Shloks',
+              short_name: 'Today',
+              url: '/?tab=today',
+              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+            },
+            {
+              name: 'Ask Geeta',
+              short_name: 'Ask Geeta',
+              url: '/?tab=ask',
+              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+            },
+          ],
         },
         workbox: {
+          importScripts: ['/sw-notifications.js'],
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,

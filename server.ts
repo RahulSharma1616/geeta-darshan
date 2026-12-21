@@ -99,8 +99,20 @@ const askIpDayLimiter = createSlidingWindowLimiter(15, DAY_MS);
 // Lightweight anti-spam cap even for cached question lookups
 const askBurstLimiter = createSlidingWindowLimiter(15, MINUTE_MS);
 // Global safety circuit breakers (per-minute + hard daily free-tier budget)
-const askGlobalMinuteLimiter = createSlidingWindowLimiter(15, MINUTE_MS);
-const askGlobalDayLimiter = createSlidingWindowLimiter(250, DAY_MS);
+const ASK_GLOBAL_MINUTE_CAP = Math.min(
+  30,
+  Math.max(1, Number(process.env.ASK_GEETA_MINUTE_CAP) || 15),
+);
+const ASK_GLOBAL_DAILY_CAP = Math.min(
+  500,
+  Math.max(0, Number(process.env.ASK_GEETA_DAILY_CAP) || 250),
+);
+const askGlobalMinuteLimiter = createSlidingWindowLimiter(ASK_GLOBAL_MINUTE_CAP, MINUTE_MS);
+const askGlobalDayLimiter = createSlidingWindowLimiter(ASK_GLOBAL_DAILY_CAP, DAY_MS);
+
+// Audio proxy anti-scraping guardrails (generous for normal chapter listening, blocks bots/egress abuse)
+const audioIpLimiter = createSlidingWindowLimiter(90, 10 * MINUTE_MS);
+const audioGlobalUpstreamLimiter = createSlidingWindowLimiter(60, MINUTE_MS);
 
 function getClientIp(req: express.Request): string {
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
@@ -238,6 +250,15 @@ const smallJsonParser = express.json({limit: '16kb'});
 
 // Proxy authentic human Sanskrit chanting MP3s with server-side LRU cache & immutable headers
 app.get('/api/audio', async (req, res) => {
+  const clientIp = getClientIp(req);
+  const ipAudioCheck = audioIpLimiter.consume(clientIp);
+  if (!ipAudioCheck.allowed) {
+    res.setHeader('Retry-After', String(ipAudioCheck.retryAfterSec));
+    return res.status(429).json({
+      error: 'Too many recitation requests from this device. Please pause a moment and try again.',
+    });
+  }
+
   const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
   const target = parseAllowedAudioUrl(rawUrl);
   if (!target) {
@@ -255,6 +276,14 @@ app.get('/api/audio', async (req, res) => {
   const cached = getCachedAudio(target);
   if (cached) {
     return sendAudio(cached);
+  }
+
+  const globalUpstreamCheck = audioGlobalUpstreamLimiter.consume('global');
+  if (!globalUpstreamCheck.allowed) {
+    res.setHeader('Retry-After', String(globalUpstreamCheck.retryAfterSec));
+    return res.status(503).json({
+      error: 'Many readers are streaming recitations right now. Please try again in a moment.',
+    });
   }
 
   try {
@@ -592,6 +621,7 @@ async function startServer() {
           if (
             base === 'index.html' ||
             base === 'sw.js' ||
+            base === 'sw-notifications.js' ||
             base === 'registerSW.js' ||
             base === 'manifest.webmanifest' ||
             base.startsWith('workbox-')

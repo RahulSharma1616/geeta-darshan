@@ -1,0 +1,6 @@
+{
+  "name": "Geeta Darshan",
+  "description": "Offline-first Bhagavad Gita PWA with all 18 chapters and 700 shloks in Sanskrit, Hindi, and English, 10 daily unlocked verses, human Sanskrit recitation, bookmarks, reminders, and Gita-based problem guidance.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

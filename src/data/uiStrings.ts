@@ -201,7 +201,6 @@ const EN = {
     placeholder: 'Share your question by typing here, or tap Speak Question to ask in English or हिन्दी...',
     speakButton: 'Speak Question',
     stopRecording: 'Stop Recording',
-    transcribing: 'Listening to your words...',
     recordingHint: (sec: number) => `Listening (${sec}s) — tap Stop when you are finished`,
     micPermissionError:
       'Please allow microphone access in your browser if you would like to ask by voice, or feel free to type your question.',
@@ -228,8 +227,6 @@ const EN = {
       `You may ask one new personal question each hour so Geeta Darshan remains free for everyone. Please try again in about ${mins} ${mins === 1 ? 'minute' : 'minutes'}—in the meantime, these shloks may help.`,
     dayLimitError:
       'You have reached today’s personal question limit. Please return tomorrow—in the meantime, these shloks may bring clarity.',
-    voiceLimitError: (mins: number) =>
-      `Voice input is paused for about ${mins} ${mins === 1 ? 'minute' : 'minutes'} to keep the app free for everyone. You are welcome to type your question instead.`,
     busyError:
       'Many readers are reflecting with Ask Geeta right now. Please try again in a moment—here are related shloks you can read immediately.',
     offlineError:
@@ -284,7 +281,6 @@ const EN = {
     addGoogleCalendar: 'Add to Google Calendar',
     addCalendar: 'Apple / Phone Calendar (.ics)',
     inAppTitle: 'In-App Notification (While App Is Open)',
-    permissionStatus: '',
     reminderNote:
       'In-app alerts appear whenever Geeta Darshan is open. For guaranteed daily alarms even when the app is closed, use Google Calendar or Apple / Phone Calendar above.',
     presets: [
@@ -514,7 +510,6 @@ const HI: typeof EN = {
       'अपना प्रश्न यहाँ लिखें, या “बोलकर पूछें” दबाकर हिन्दी / अंग्रेज़ी में साझा करें...',
     speakButton: 'बोलकर पूछें',
     stopRecording: 'रिकॉर्डिंग रोकें',
-    transcribing: 'आपके शब्द समझे जा रहे हैं...',
     recordingHint: (sec: number) => `सुन रहे हैं (${sec} सेकंड) — बोलने के बाद रोकें दबाएँ`,
     micPermissionError:
       'बोलकर पूछने के लिए कृपया ब्राउज़र में माइक की अनुमति दें, या आप सहजता से अपना प्रश्न लिख सकते हैं।',
@@ -541,8 +536,6 @@ const HI: typeof EN = {
       `गीता दर्शन को सभी के लिए निःशुल्क बनाए रखने हेतु प्रति घंटे एक नया व्यक्तिगत प्रश्न पूछा जा सकता है। कृपया लगभग ${mins} मिनट बाद पुनः प्रयास करें — तब तक नीचे दिए श्लोक आपके लिए सहायक हो सकते हैं।`,
     dayLimitError:
       'आप आज के व्यक्तिगत प्रश्नों की सीमा पूरी कर चुके हैं। कृपया कल पुनः पधारें — तब तक नीचे दिए श्लोक पढ़ सकते हैं।',
-    voiceLimitError: (mins: number) =>
-      `वॉइस सुविधा लगभग ${mins} मिनट के लिए विराम पर है। आप तब तक अपना प्रश्न सहजता से यहाँ लिख सकते हैं।`,
     busyError:
       'इस समय अनेक पाठक गीता से मार्गदर्शन ले रहे हैं। कृपया कुछ क्षण बाद पुनः प्रयास करें — तब तक आप नीचे दिए संबंधित श्लोक तुरंत पढ़ सकते हैं।',
     offlineError:
@@ -595,7 +588,6 @@ const HI: typeof EN = {
     addGoogleCalendar: 'Google कैलेंडर में जोड़ें',
     addCalendar: 'Apple / फ़ोन कैलेंडर (.ics)',
     inAppTitle: 'इन-ऐप सूचना (जब ऐप खुला हो)',
-    permissionStatus: '',
     reminderNote:
       'इन-ऐप सूचना तब दिखाई देती है जब गीता दर्शन खुला हो। ऐप बंद होने पर भी समय पर याद दिलाने के लिए ऊपर दिए Google या फ़ोन कैलेंडर का उपयोग करें।',
     presets: [

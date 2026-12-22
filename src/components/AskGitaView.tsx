@@ -166,6 +166,9 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSec, setRecordingSec] = useState(0);
+  const [voiceLang, setVoiceLang] = useState<'hi-IN' | 'en-IN'>(() =>
+    prefs.uiLocale === 'hi' || prefs.language === 'hi' ? 'hi-IN' : 'en-IN',
+  );
   const [error, setError] = useState<string | null>(null);
   const [fallbackVerses, setFallbackVerses] = useState<GitaVerse[]>([]);
   const [activeEntryId, setActiveEntryId] = useState<string | null>(
@@ -176,6 +179,12 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const baseTextRef = useRef('');
   const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (prefs.uiLocale === 'hi' || prefs.language === 'hi') {
+      setVoiceLang('hi-IN');
+    }
+  }, [prefs.uiLocale, prefs.language]);
 
   const activeEntry =
     qaHistory.find(e => e.id === activeEntryId) || qaHistory[0] || null;
@@ -227,7 +236,7 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
 
     try {
       const recognition = new SpeechRecognitionCtor();
-      recognition.lang = isHiUi || prefs.language === 'hi' ? 'hi-IN' : 'en-IN';
+      recognition.lang = voiceLang;
       recognition.continuous = true;
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
@@ -340,9 +349,13 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
     setFallbackVerses([]);
     setIsSubmitting(true);
 
+    const controller = new AbortController();
+    const abortTimer = window.setTimeout(() => controller.abort(), 30_000);
+
     try {
       const response = await fetch('/api/ask-gita', {
         method: 'POST',
+        signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
           'X-Geeta-Client-Id': getAnonymousClientId(),
@@ -353,10 +366,10 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
         }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         setFallbackVerses(findOfflineFallbackVerses(trimmed, versesById));
-        if (data?.code === 'HOUR_LIMIT_REACHED') {
+        if (data?.code === 'WINDOW_LIMIT_REACHED' || data?.code === 'HOUR_LIMIT_REACHED') {
           const mins = Math.max(1, Math.ceil((Number(data.retryAfterSec) || 60) / 60));
           setError(t.ask.hourLimitError(mins));
           return;
@@ -398,8 +411,10 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
       setQuestion('');
     } catch (err) {
       setFallbackVerses(findOfflineFallbackVerses(trimmed, versesById));
-      setError(err instanceof Error ? err.message : t.ask.busyError);
+      const isAbort = err instanceof DOMException && err.name === 'AbortError';
+      setError(isAbort ? t.ask.busyError : err instanceof Error ? err.message : t.ask.busyError);
     } finally {
+      window.clearTimeout(abortTimer);
       setIsSubmitting(false);
     }
   };
@@ -461,7 +476,7 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
 
             {isRecording && (
               <p role="status" className="text-xs font-medium text-[var(--accent-primary)] tabular-nums">
-                {t.ask.recordingHint(recordingSec)}
+                {t.ask.recordingHint(recordingSec, voiceLang === 'hi-IN' ? 'हिन्दी' : 'English')}
               </p>
             )}
 
@@ -484,25 +499,60 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
               )}
 
               <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center sm:justify-end gap-2.5 w-full sm:w-auto sm:ml-auto">
-                {/* Browser Speech-to-Text Microphone Button */}
-                <button
-                  type="button"
-                  onClick={handleToggleVoiceAsk}
-                  disabled={isSubmitting}
-                  aria-label={isRecording ? t.ask.stopRecording : t.ask.speakButton}
-                  className={`w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${
-                    isRecording
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]'
-                      : 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-surface)]'
-                  }`}
-                >
-                  {isRecording ? (
-                    <Square className="w-4 h-4 fill-current shrink-0" />
-                  ) : (
-                    <Mic className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-                  )}
-                  <span>{isRecording ? t.ask.stopRecording : t.ask.speakButton}</span>
-                </button>
+                {/* Browser Speech-to-Text Microphone + Voice Language Switch */}
+                <div className="flex items-stretch gap-1.5 w-full sm:w-auto">
+                  <div
+                    role="group"
+                    aria-label={t.ask.voiceLangAria}
+                    className="inline-flex items-center p-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] shrink-0"
+                  >
+                    <button
+                      type="button"
+                      disabled={isRecording || isSubmitting}
+                      onClick={() => setVoiceLang('hi-IN')}
+                      aria-pressed={voiceLang === 'hi-IN'}
+                      className={`min-h-[34px] px-2.5 rounded-md text-xs font-medium font-devanagari transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                        voiceLang === 'hi-IN'
+                          ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-xs'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      हिन्दी
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isRecording || isSubmitting}
+                      onClick={() => setVoiceLang('en-IN')}
+                      aria-pressed={voiceLang === 'en-IN'}
+                      className={`min-h-[34px] px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                        voiceLang === 'en-IN'
+                          ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-xs'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      EN
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleVoiceAsk}
+                    disabled={isSubmitting}
+                    aria-label={isRecording ? t.ask.stopRecording : t.ask.speakButton}
+                    className={`flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${
+                      isRecording
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+                        : 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-surface)]'
+                    }`}
+                  >
+                    {isRecording ? (
+                      <Square className="w-4 h-4 fill-current shrink-0" />
+                    ) : (
+                      <Mic className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                    )}
+                    <span>{isRecording ? t.ask.stopRecording : t.ask.speakButton}</span>
+                  </button>
+                </div>
 
                 <button
                   type="submit"

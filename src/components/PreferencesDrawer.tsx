@@ -1,5 +1,5 @@
 import React, {useEffect} from 'react';
-import {Check, Flame, Heart, Moon, Sun, X} from 'lucide-react';
+import {Check, Flame, Heart, MessageSquareHeart, Moon, Sun, X} from 'lucide-react';
 import {getStrings} from '../data/uiStrings';
 import type {
   FontScale,
@@ -18,6 +18,7 @@ interface PreferencesDrawerProps {
   browseAllEnabled: boolean;
   onToggleBrowseAll: () => void;
   onOpenSources: () => void;
+  onOpenFeedback: () => void;
 }
 
 const FONT_SCALES: {id: FontScale; label: string}[] = [
@@ -35,6 +36,7 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
   browseAllEnabled,
   onToggleBrowseAll,
   onOpenSources,
+  onOpenFeedback,
 }) => {
   useEffect(() => {
     if (!open) return;
@@ -84,7 +86,6 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
             <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
               {t.prefs.title}
             </h2>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">{t.prefs.subtitle}</p>
           </div>
           <button
             type="button"
@@ -297,6 +298,17 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
               type="button"
               onClick={() => {
                 onClose();
+                onOpenFeedback();
+              }}
+              className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
+            >
+              <MessageSquareHeart className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              <span>{t.prefs.feedbackLink}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
                 onOpenSources();
               }}
               className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
@@ -304,9 +316,6 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
               <Heart className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
               <span>{t.prefs.sourcesLink}</span>
             </button>
-            <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-              {t.prefs.offlineNote}
-            </p>
           </div>
         </div>
       </div>

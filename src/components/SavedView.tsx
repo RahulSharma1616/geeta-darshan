@@ -6,6 +6,7 @@ import {
   ChevronRight,
   ExternalLink,
   Heart,
+  MessageSquareHeart,
   NotebookPen,
   Trash2,
 } from 'lucide-react';
@@ -41,6 +42,7 @@ interface SavedViewProps {
   onUpdateReminder: (patch: Partial<ReminderConfig>) => void;
   onGoToToday?: () => void;
   onGoToAskGita: () => void;
+  onOpenFeedback: () => void;
 }
 
 function getNextReminderDates(timeStr: string): {start: Date; end: Date} {
@@ -167,6 +169,7 @@ export const SavedView: React.FC<SavedViewProps> = ({
   onUpdateReminder,
   onGoToToday,
   onGoToAskGita,
+  onOpenFeedback,
 }) => {
   const [subTab, setSubTab] = useState<SavedSubTab>('bookmarks');
   const [notifyStatus, setNotifyStatus] = useState<string | null>(null);
@@ -621,6 +624,27 @@ export const SavedView: React.FC<SavedViewProps> = ({
       {/* Honorary Mentions & Open-Source Sources Tab */}
       {subTab === 'sources' && (
         <section className="max-w-3xl space-y-5">
+          {/* Direct In-App Suggestions & Appreciation Card */}
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1 min-w-0">
+              <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                <MessageSquareHeart className="w-5 h-5 text-[var(--accent-primary)] shrink-0" />
+                <span>{t.feedback.cardTitle}</span>
+              </h2>
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                {t.feedback.cardDesc}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] px-4 py-2.5 text-sm font-medium text-[var(--accent-on-primary)] hover:bg-[var(--accent-primary-hover)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <MessageSquareHeart className="w-4 h-4 shrink-0" />
+              <span>{t.feedback.openBoxCta}</span>
+            </button>
+          </div>
+
           <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-4 sm:p-6 space-y-4">
             <div>
               <h2 className="font-display text-2xl font-semibold text-[var(--text-primary)] flex items-center gap-2">

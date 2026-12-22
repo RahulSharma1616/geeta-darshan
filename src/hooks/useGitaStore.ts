@@ -158,36 +158,96 @@ export function useGitaStore(totalVerses: number) {
     return () => window.clearInterval(id);
   }, [todayKey]);
 
-  // Daily browser notification scheduler when tab/PWA is open
+  // Daily browser notification scheduler: triggers strictly at the configured HH:MM
   useEffect(() => {
     if (!store.reminder.enabled) return;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
 
-    const checkReminder = async () => {
-      const now = new Date();
-      const currentKey = getLocalDateKey(now);
-      if (store.reminder.lastNotifiedDate === currentKey) return;
-      const [h, m] = store.reminder.time.split(':').map(Number);
-      if (now.getHours() > h || (now.getHours() === h && now.getMinutes() >= m)) {
-        try {
-          await showGeetaReminderNotification({
-            uiLocale: store.prefs.uiLocale,
-            tag: 'geeta-daily-reminder',
-            journeyDay: getDaysBetween(store.journeyStartDate, currentKey) + 1 + store.bonusUnlockDays,
-          });
-        } catch {
-          // Ignore notification permission errors
-        }
-        setStore(prev => ({
-          ...prev,
-          reminder: {...prev.reminder, lastNotifiedDate: currentKey},
-        }));
+    const [h, m] = store.reminder.time.split(':').map(Number);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return;
+
+    let timeoutId: number | null = null;
+    let cancelled = false;
+
+    const clearScheduled = () => {
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+        timeoutId = null;
       }
     };
 
-    checkReminder();
-    const interval = window.setInterval(checkReminder, 60000);
-    return () => window.clearInterval(interval);
+    const scheduleNext = () => {
+      if (cancelled) return;
+      clearScheduled();
+
+      const now = new Date();
+      const target = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        h,
+        m,
+        0,
+        500,
+      );
+      if (target.getTime() <= now.getTime()) {
+        target.setDate(target.getDate() + 1);
+      }
+
+      const delay = Math.max(500, target.getTime() - now.getTime());
+
+      timeoutId = window.setTimeout(async () => {
+        timeoutId = null;
+        if (cancelled) return;
+
+        const firedAt = new Date();
+        const currentKey = getLocalDateKey(firedAt);
+
+        // Fire only when current wall-clock time matches the exact set HH:MM
+        // (prevents late notifications after device sleep or opening the app past set time)
+        if (
+          firedAt.getHours() === h &&
+          firedAt.getMinutes() === m &&
+          store.reminder.lastNotifiedDate !== currentKey
+        ) {
+          try {
+            await showGeetaReminderNotification({
+              uiLocale: store.prefs.uiLocale,
+              tag: 'geeta-daily-reminder',
+              journeyDay:
+                getDaysBetween(store.journeyStartDate, currentKey) + 1 + store.bonusUnlockDays,
+            });
+          } catch {
+            // Ignore notification permission errors
+          }
+          if (!cancelled) {
+            setStore(prev => ({
+              ...prev,
+              reminder: {...prev.reminder, lastNotifiedDate: currentKey},
+            }));
+          }
+          return;
+        }
+
+        scheduleNext();
+      }, delay);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        // Resync timer after mobile sleep/Doze without firing missed past-time alerts
+        scheduleNext();
+      }
+    };
+
+    scheduleNext();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      clearScheduled();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [
     store.reminder.enabled,
     store.reminder.time,
@@ -322,10 +382,17 @@ export function useGitaStore(totalVerses: number) {
   }, []);
 
   const updateReminder = useCallback((patch: Partial<ReminderConfig>) => {
-    setStore(prev => ({
-      ...prev,
-      reminder: {...prev.reminder, ...patch},
-    }));
+    setStore(prev => {
+      const timeChanged = Boolean(patch.time && patch.time !== prev.reminder.time);
+      return {
+        ...prev,
+        reminder: {
+          ...prev.reminder,
+          ...patch,
+          ...(timeChanged ? {lastNotifiedDate: null} : {}),
+        },
+      };
+    });
   }, []);
 
   return {

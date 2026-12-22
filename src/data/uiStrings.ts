@@ -112,6 +112,7 @@ const EN = {
   },
   footer: {
     credits: 'Sources & Honorary Mentions',
+    feedback: 'Suggestions & Feedback',
     themeButton: 'Reading Theme & Language',
     tagline: 'Geeta Darshan · Shrimad Bhagavad Geeta',
   },
@@ -143,7 +144,7 @@ const EN = {
     listen: 'Listen',
     playing: 'Playing',
     midnightNotice: (countdown: string) =>
-      `Your next 10 shloks will gently open at midnight (in ${countdown || 'a little while'}).`,
+      `Your next 10 shloks will open at midnight (in ${countdown || 'a little while'}).`,
     advanceDay: (nextDay: number) => `Advance to Day ${nextDay} now`,
     pastDayDeckTitle: (day: number) => `Day ${day} Unlocked Shloks`,
     prevBatch: 'Prev 10',
@@ -201,13 +202,15 @@ const EN = {
     placeholder: 'Share your question by typing here, or tap Speak Question to ask in English or हिन्दी...',
     speakButton: 'Speak Question',
     stopRecording: 'Stop Recording',
-    recordingHint: (sec: number) => `Listening (${sec}s) — tap Stop when you are finished`,
+    voiceLangAria: 'Voice input language',
+    recordingHint: (sec: number, langLabel?: string) =>
+      `Listening${langLabel ? ` (${langLabel})` : ''} · ${sec}s — tap Stop when you are finished`,
     micPermissionError:
       'Please allow microphone access in your browser if you would like to ask by voice, or feel free to type your question.',
     micUnsupportedError:
       'Voice input is not available on this browser—please feel free to type your question instead.',
     offlineHint: 'You are currently offline — your saved guidance is still ready to read below.',
-    savedLocallyHint: 'One new personal question per hour · Saved privately on your device.',
+    savedLocallyHint: 'Saved privately on your device · Up to 2 fresh questions/hour · English & हिन्दी.',
     submit: 'Seek Geeta Guidance',
     submitting: 'Reflecting...',
     commonDilemmas: 'Common Questions to Explore',
@@ -224,7 +227,7 @@ const EN = {
     shortError: 'Please share a few words about what is on your mind.',
     tooLongError: 'Please keep your question within 600 characters.',
     hourLimitError: (mins: number) =>
-      `You may ask one new personal question each hour so Geeta Darshan remains free for everyone. Please try again in about ${mins} ${mins === 1 ? 'minute' : 'minutes'}—in the meantime, these shloks may help.`,
+      `To keep Ask Geeta free for everyone, each reader can ask up to 2 fresh questions per hour. Please try again in about ${mins} ${mins === 1 ? 'minute' : 'minutes'}—in the meantime, these shloks may help.`,
     dayLimitError:
       'You have reached today’s personal question limit. Please return tomorrow—in the meantime, these shloks may bring clarity.',
     busyError:
@@ -341,7 +344,6 @@ const EN = {
   },
   prefs: {
     title: 'Reading Preferences',
-    subtitle: 'Saved privately on your device',
     appLanguage: 'App Language · ऐप की भाषा',
     readingStyle: 'Reading Style',
     themeParchment: 'Day',
@@ -360,8 +362,7 @@ const EN = {
     browseAllTitle: 'Read Any Chapter Anytime',
     browseAllDesc: 'Explore all 18 chapters freely while still keeping your daily 10-shlok pace',
     sourcesLink: 'Sources & Honorary Mentions',
-    offlineNote:
-      'All 18 chapters, your bookmarks, notes, and the recitations you have listened to stay safely with you on this device.',
+    feedbackLink: 'Suggestions, Rating & Appreciation',
   },
   sources: {
     title: 'Sources & Honorary Mentions',
@@ -370,6 +371,37 @@ const EN = {
     githubNote:
       'Open-source acknowledgments are also documented in this project’s GitHub README.',
     close: 'Close',
+  },
+  feedback: {
+    title: 'Suggestions & Appreciation',
+    cardTitle: 'Share Feedback or Appreciation',
+    cardDesc:
+      'Have a suggestion, found a typo, or want to appreciate this effort? Leave a rating and note right here — no sign-in required.',
+    openBoxCta: 'Open Suggestions Box',
+    ratingLabel: 'How has your experience been?',
+    ratingWords: ['', 'Needs care', 'Fair', 'Good', 'Peaceful', 'Deeply grateful'],
+    categoryLabel: 'What would you like to share?',
+    catAppreciation: 'Appreciation',
+    catSuggestion: 'Suggestion',
+    catBug: 'Issue / Typo',
+    messageLabel: 'Your message',
+    messagePlaceholder:
+      'Share a suggestion, an idea for Geeta Darshan, a shlok typo, or a few kind words...',
+    nameLabel: 'Your name (optional)',
+    namePlaceholder: 'Anonymous reader',
+    submit: 'Send Feedback',
+    submitting: 'Sending...',
+    shortError: 'Please write at least a few words (6+ characters) before sending.',
+    ratingError: 'Please choose a star rating from 1 to 5.',
+    offlineError: 'You appear to be offline. Please reconnect to send your note.',
+    rateLimitError: 'Thank you for sharing! You can send another note after a short pause.',
+    sendError: 'Could not deliver your note right now. Please try again in a moment.',
+    thankYouTitle: 'Dhanyavaad — Your Note Has Been Sent',
+    thankYouDesc:
+      'Thank you for taking a moment to share your thoughts and help make Geeta Darshan more peaceful for every reader.',
+    shareAppCta: 'Share Geeta Darshan with Family',
+    shareCopied: 'App link copied — thank you for sharing!',
+    sendAnother: 'Send Another Note',
   },
 };
 
@@ -420,6 +452,7 @@ const HI: typeof EN = {
   },
   footer: {
     credits: 'स्रोत एवं आभार',
+    feedback: 'सुझाव एवं सराहना',
     themeButton: 'पठन शैली एवं भाषा',
     tagline: 'गीता दर्शन · श्रीमद्भगवद्गीता',
   },
@@ -510,13 +543,15 @@ const HI: typeof EN = {
       'अपना प्रश्न यहाँ लिखें, या “बोलकर पूछें” दबाकर हिन्दी / अंग्रेज़ी में साझा करें...',
     speakButton: 'बोलकर पूछें',
     stopRecording: 'रिकॉर्डिंग रोकें',
-    recordingHint: (sec: number) => `सुन रहे हैं (${sec} सेकंड) — बोलने के बाद रोकें दबाएँ`,
+    voiceLangAria: 'वॉइस इनपुट भाषा',
+    recordingHint: (sec: number, langLabel?: string) =>
+      `सुन रहे हैं${langLabel ? ` (${langLabel})` : ''} · ${sec} सेकंड — बोलने के बाद रोकें दबाएँ`,
     micPermissionError:
       'बोलकर पूछने के लिए कृपया ब्राउज़र में माइक की अनुमति दें, या आप सहजता से अपना प्रश्न लिख सकते हैं।',
     micUnsupportedError:
       'इस ब्राउज़र में वॉइस सुविधा उपलब्ध नहीं है — कृपया अपना प्रश्न यहाँ लिखें।',
     offlineHint: 'आप अभी ऑफ़लाइन हैं — नीचे सहेजे गए मार्गदर्शन अब भी पढ़े जा सकते हैं।',
-    savedLocallyHint: 'प्रति घंटे एक नया व्यक्तिगत प्रश्न · आपके डिवाइस में निजी रूप से सहेजा जाता है।',
+    savedLocallyHint: 'आपके डिवाइस में निजी रूप से सहेजा जाता है · प्रति घंटा 2 नए प्रश्न · हिन्दी व English।',
     submit: 'गीता मार्गदर्शन प्राप्त करें',
     submitting: 'चिंतन हो रहा है...',
     commonDilemmas: 'कुछ सामान्य जीवन प्रश्न',
@@ -533,7 +568,7 @@ const HI: typeof EN = {
     shortError: 'कृपया अपने मन की बात कुछ शब्दों में साझा करें।',
     tooLongError: 'कृपया अपना प्रश्न 600 अक्षरों के भीतर रखें।',
     hourLimitError: (mins: number) =>
-      `गीता दर्शन को सभी के लिए निःशुल्क बनाए रखने हेतु प्रति घंटे एक नया व्यक्तिगत प्रश्न पूछा जा सकता है। कृपया लगभग ${mins} मिनट बाद पुनः प्रयास करें — तब तक नीचे दिए श्लोक आपके लिए सहायक हो सकते हैं।`,
+      `सभी पाठकों के लिए यह सेवा निःशुल्क रखने हेतु प्रति घंटा 2 नए प्रश्न पूछे जा सकते हैं। कृपया लगभग ${mins} मिनट बाद पुनः प्रयास करें — तब तक नीचे दिए श्लोक सहायक हो सकते हैं।`,
     dayLimitError:
       'आप आज के व्यक्तिगत प्रश्नों की सीमा पूरी कर चुके हैं। कृपया कल पुनः पधारें — तब तक नीचे दिए श्लोक पढ़ सकते हैं।',
     busyError:
@@ -647,7 +682,6 @@ const HI: typeof EN = {
   },
   prefs: {
     title: 'पठन सेटिंग्स',
-    subtitle: 'आपके डिवाइस पर निजी रूप से सहेजी गई',
     appLanguage: 'ऐप की भाषा · App Language',
     readingStyle: 'पठन शैली (रंग)',
     themeParchment: 'दिन (Day)',
@@ -666,8 +700,7 @@ const HI: typeof EN = {
     browseAllTitle: 'कोई भी अध्याय कभी भी पढ़ें',
     browseAllDesc: 'अपना दैनिक १०-श्लोक क्रम बनाए रखते हुए सभी 18 अध्याय स्वतंत्र रूप से पढ़ें',
     sourcesLink: 'स्रोत एवं आभार (GitHub व ग्रंथ संदर्भ)',
-    offlineNote:
-      'सभी 18 अध्याय, आपके बुकमार्क, नोट्स और सुने गए पाठ आपके डिवाइस पर सुरक्षित रहते हैं।',
+    feedbackLink: 'सुझाव, रेटिंग एवं सराहना',
   },
   sources: {
     title: 'स्रोत एवं आभार',
@@ -675,6 +708,36 @@ const HI: typeof EN = {
       'श्रीमद्भगवद्गीता के संरक्षण और ओपन-सोर्स वितरण में योगदान देने वाले आचार्यों, सस्वर पाठकों और GitHub समुदायों के प्रति सादर आभार।',
     githubNote: 'सभी ओपन-सोर्स स्रोतों का सम्मानपूर्वक उल्लेख इस प्रोजेक्ट की GitHub README में भी किया गया है।',
     close: 'बंद करें',
+  },
+  feedback: {
+    title: 'सुझाव एवं सराहना बॉक्स',
+    cardTitle: 'सुझाव या सराहना साझा करें',
+    cardDesc:
+      'कोई सुझाव हो, श्लोक में त्रुटि दिखे, या इस प्रयास की सराहना करना चाहें — बिना साइन-इन के यहीं संदेश भेजें।',
+    openBoxCta: 'सुझाव बॉक्स खोलें',
+    ratingLabel: 'आपका अनुभव कैसा रहा?',
+    ratingWords: ['', 'सुधार आवश्यक', 'सामान्य', 'अच्छा', 'शांत एवं सुंदर', 'हृदय से आभार'],
+    categoryLabel: 'आप क्या साझा करना चाहते हैं?',
+    catAppreciation: 'सराहना',
+    catSuggestion: 'सुझाव',
+    catBug: 'त्रुटि / समस्या',
+    messageLabel: 'आपका संदेश',
+    messagePlaceholder: 'गीता दर्शन के लिए कोई सुझाव, विचार या अपना अनुभव यहाँ लिखें...',
+    nameLabel: 'आपका नाम (वैकल्पिक)',
+    namePlaceholder: 'पाठक',
+    submit: 'संदेश भेजें',
+    submitting: 'भेजा जा रहा है...',
+    shortError: 'कृपया भेजने से पहले कम से कम कुछ शब्द (6+ अक्षर) लिखें।',
+    ratingError: 'कृपया 1 से 5 सितारों में से रेटिंग चुनें।',
+    offlineError: 'आप अभी ऑफ़लाइन हैं। संदेश भेजने के लिए कृपया इंटरनेट से जुड़ें।',
+    rateLimitError: 'साझा करने के लिए धन्यवाद! कृपया थोड़ी देर बाद अगला संदेश भेजें।',
+    sendError: 'अभी आपका संदेश भेजा नहीं जा सका। कृपया कुछ क्षण बाद पुनः प्रयास करें।',
+    thankYouTitle: 'धन्यवाद — आपका संदेश भेज दिया गया है',
+    thankYouDesc:
+      'अपने विचार साझा करने और गीता दर्शन को सभी पाठकों के लिए और सुंदर बनाने हेतु हृदय से आभार।',
+    shareAppCta: 'परिवार के साथ गीता दर्शन साझा करें',
+    shareCopied: 'ऐप का लिंक कॉपी हो गया — साझा करने के लिए धन्यवाद!',
+    sendAnother: 'एक और संदेश भेजें',
   },
 };
 

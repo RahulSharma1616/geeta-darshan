@@ -21,6 +21,7 @@ import {
 import {AskGitaView} from './components/AskGitaView';
 import {ChaptersView} from './components/ChaptersView';
 import {ExploreView} from './components/ExploreView';
+import {FeedbackModal} from './components/FeedbackModal';
 import {OfflineIndicator, PWAInstallBanner} from './components/PWAControls';
 import {PreferencesDrawer} from './components/PreferencesDrawer';
 import {SavedView} from './components/SavedView';
@@ -61,6 +62,7 @@ export default function App() {
   });
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -438,17 +440,25 @@ export default function App() {
                 onUpdateReminder={updateReminder}
                 onGoToToday={() => setActiveTab('today')}
                 onGoToAskGita={() => setActiveTab('ask')}
+                onOpenFeedback={() => setFeedbackOpen(true)}
               />
             )}
           </>
         )}
       </main>
 
-      {/* Quiet Editorial Footer with Honorary Mentions Link */}
+      {/* Quiet Editorial Footer with Feedback & Honorary Mentions Links */}
       <footer className="hidden md:block border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
         <div className="max-w-6xl mx-auto px-6 lg:px-8 py-6 flex items-center justify-between gap-6 text-xs text-[var(--text-muted)]">
           <p className="truncate">{t.footer.tagline}</p>
           <div className="flex items-center gap-5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setFeedbackOpen(true)}
+              className="font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] cursor-pointer whitespace-nowrap"
+            >
+              {t.footer.feedback}
+            </button>
             <button
               type="button"
               onClick={() => setSourcesOpen(true)}
@@ -599,11 +609,18 @@ export default function App() {
         browseAllEnabled={store.browseAllEnabled}
         onToggleBrowseAll={toggleBrowseAll}
         onOpenSources={() => setSourcesOpen(true)}
+        onOpenFeedback={() => setFeedbackOpen(true)}
       />
 
       <SourcesModal
         open={sourcesOpen}
         onClose={() => setSourcesOpen(false)}
+        locale={store.prefs.uiLocale}
+      />
+
+      <FeedbackModal
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
         locale={store.prefs.uiLocale}
       />
 

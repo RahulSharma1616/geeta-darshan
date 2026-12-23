@@ -1,7 +1,29 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import type {GitaVerse} from '../types/gita';
+import type {GitaVerse, UiLocale} from '../types/gita';
 
 const AUDIO_CACHE_NAME = 'gita-human-recitation-v1';
+
+function getAudioErrors(locale: UiLocale) {
+  if (locale === 'hi') {
+    return {
+      offlineUncached:
+        'आप ऑफ़लाइन हैं और यह श्लोक पाठ अभी डिवाइस पर सहेजा नहीं गया है। एक बार ऑनलाइन सुनने पर यह ऑफ़लाइन उपलब्ध हो जाएगा।',
+      rateLimited:
+        'आपने अभी बहुत सारे श्लोक पाठ चलाए हैं। कृपया कुछ सेकंड रुककर पुनः प्रयास करें।',
+      busy: 'अभी अनेक पाठक सस्वर पाठ सुन रहे हैं। कृपया कुछ क्षण बाद पुनः प्रयास करें।',
+      unavailable: 'इस श्लोक का सस्वर पाठ अभी लोड नहीं हो सका। कृपया थोड़ी देर बाद प्रयास करें।',
+      tapAgain: 'सस्वर पाठ शुरू करने के लिए फिर से प्ले दबाएँ।',
+    };
+  }
+  return {
+    offlineUncached:
+      'You are offline and this shlok recording is not saved on your device yet. Listen once online to save it offline.',
+    rateLimited: 'Too many recitation requests in a short time. Please pause a moment and try again.',
+    busy: 'Many readers are streaming recitations right now. Please try again in a moment.',
+    unavailable: 'Could not load the human recitation for this verse right now. Please try again.',
+    tapAgain: 'Tap Play again to start the recitation.',
+  };
+}
 
 export interface HumanAudioState {
   activeVerseId: string | null;
@@ -40,12 +62,17 @@ function buildUniqueAudioQueue(verses: GitaVerse[]): GitaVerse[] {
  * Streams through `/api/audio?url=...` and stores played clips in browser Cache Storage
  * so previously listened verses replay seamlessly even when offline.
  */
-export function useHumanAudio(onEndedVerse?: (verseId: string) => void) {
+export function useHumanAudio(
+  onEndedVerse?: (verseId: string) => void,
+  uiLocale: UiLocale = 'en',
+) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const playRequestIdRef = useRef(0);
   const onEndedRef = useRef(onEndedVerse);
   onEndedRef.current = onEndedVerse;
+  const localeRef = useRef<UiLocale>(uiLocale);
+  localeRef.current = uiLocale;
 
   const queueRef = useRef<GitaVerse[]>([]);
   const queueIndexRef = useRef<number>(-1);
@@ -107,7 +134,9 @@ export function useHumanAudio(onEndedVerse?: (verseId: string) => void) {
       const proxyUrl = `/api/audio?url=${encodeURIComponent(verse.audioUrl)}`;
 
       try {
+        const msgs = getAudioErrors(localeRef.current);
         let response: Response | undefined;
+        let failedStatus: number | null = null;
         let fromCache = false;
 
         if (typeof caches !== 'undefined') {
@@ -122,6 +151,8 @@ export function useHumanAudio(onEndedVerse?: (verseId: string) => void) {
                 await cache.put(proxyUrl, fetched.clone());
                 response = fetched;
                 fromCache = true;
+              } else {
+                failedStatus = fetched.status;
               }
             }
           } catch {
@@ -132,19 +163,48 @@ export function useHumanAudio(onEndedVerse?: (verseId: string) => void) {
         if (requestId !== playRequestIdRef.current) return;
 
         if (!response) {
+          if (failedStatus !== null) {
+            const statusError =
+              failedStatus === 429
+                ? msgs.rateLimited
+                : failedStatus === 503
+                  ? msgs.busy
+                  : msgs.unavailable;
+            setState(prev => ({
+              ...prev,
+              isLoading: false,
+              isPlaying: false,
+              isCachedOffline: false,
+              error: statusError,
+            }));
+            return;
+          }
+
           if (!navigator.onLine) {
             setState(prev => ({
               ...prev,
               isLoading: false,
               isCachedOffline: false,
-              error:
-                'You are offline and this shlok recording is not saved on your device yet. Listen once online to save it offline.',
+              error: msgs.offlineUncached,
             }));
             return;
           }
           const fetched = await fetch(proxyUrl);
           if (!fetched.ok) {
-            throw new Error('Recording unavailable');
+            const statusError =
+              fetched.status === 429
+                ? msgs.rateLimited
+                : fetched.status === 503
+                  ? msgs.busy
+                  : msgs.unavailable;
+            setState(prev => ({
+              ...prev,
+              isLoading: false,
+              isPlaying: false,
+              isCachedOffline: false,
+              error: statusError,
+            }));
+            return;
           }
           response = fetched;
         }
@@ -169,13 +229,12 @@ export function useHumanAudio(onEndedVerse?: (verseId: string) => void) {
         await audio.play();
       } catch {
         if (requestId !== playRequestIdRef.current) return;
+        const msgs = getAudioErrors(localeRef.current);
         setState(prev => ({
           ...prev,
           isLoading: false,
           isPlaying: false,
-          error: navigator.onLine
-            ? 'Could not load the human recitation for this verse. Please try again.'
-            : 'Offline: this verse recitation has not been cached yet.',
+          error: navigator.onLine ? msgs.unavailable : msgs.offlineUncached,
         }));
       }
     },
@@ -257,13 +316,12 @@ export function useHumanAudio(onEndedVerse?: (verseId: string) => void) {
     };
 
     const handleError = () => {
+      const msgs = getAudioErrors(localeRef.current);
       setState(prev => ({
         ...prev,
         isPlaying: false,
         isLoading: false,
-        error: navigator.onLine
-          ? 'This human recitation recording could not be loaded right now.'
-          : 'Offline: play a verse once while online to cache its human recitation for offline listening.',
+        error: navigator.onLine ? msgs.unavailable : msgs.offlineUncached,
       }));
     };
 
@@ -313,7 +371,7 @@ export function useHumanAudio(onEndedVerse?: (verseId: string) => void) {
           } catch {
             setState(prev => ({
               ...prev,
-              error: 'Tap Play again to start the recitation.',
+              error: getAudioErrors(localeRef.current).tapAgain,
             }));
           }
         } else {
@@ -357,7 +415,7 @@ export function useHumanAudio(onEndedVerse?: (verseId: string) => void) {
           } catch {
             setState(prev => ({
               ...prev,
-              error: 'Tap Play again to resume the recitation.',
+              error: getAudioErrors(localeRef.current).tapAgain,
             }));
           }
         } else {

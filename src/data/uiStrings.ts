@@ -209,8 +209,8 @@ const EN = {
       'Please allow microphone access in your browser if you would like to ask by voice, or feel free to type your question.',
     micUnsupportedError:
       'Voice input is not available on this browser—please feel free to type your question instead.',
-    offlineHint: 'You are currently offline — your saved guidance is still ready to read below.',
-    savedLocallyHint: 'Saved privately on your device · Up to 2 fresh questions/hour · English & हिन्दी.',
+    offlineHint: 'You are offline — Geeta guidance is still available from all 700 shloks on your device.',
+    savedLocallyHint: 'Saved privately on your device.',
     submit: 'Seek Geeta Guidance',
     submitting: 'Reflecting...',
     commonDilemmas: 'Common Questions to Explore',
@@ -226,17 +226,7 @@ const EN = {
     previousQuestions: (n: number) => `Previous Questions (${n})`,
     shortError: 'Please share a few words about what is on your mind.',
     tooLongError: 'Please keep your question within 600 characters.',
-    hourLimitError: (mins: number) =>
-      `To keep Ask Geeta free for everyone, each reader can ask up to 2 fresh questions per hour. Please try again in about ${mins} ${mins === 1 ? 'minute' : 'minutes'}—in the meantime, these shloks may help.`,
-    dayLimitError:
-      'You have reached today’s personal question limit. Please return tomorrow—in the meantime, these shloks may bring clarity.',
-    busyError:
-      'Many readers are reflecting with Ask Geeta right now. Please try again in a moment—here are related shloks you can read immediately.',
-    offlineError:
-      'Please reconnect to ask a new question—your earlier guidance and matching shloks are ready to read below.',
-    fallbackHeading: 'Relevant Shloks Ready to Read Right Now',
-    fallbackSubtext:
-      'Selected directly from the Bhagavad Geeta on your device while you wait:',
+    busyError: 'Please pause a few seconds before asking again.',
     reflectionDisclaimer:
       'Ask Geeta offers peaceful philosophical reflection drawn from the Shrimad Bhagavad Geeta and is not a substitute for professional medical, legal, or crisis support.',
   },
@@ -550,8 +540,8 @@ const HI: typeof EN = {
       'बोलकर पूछने के लिए कृपया ब्राउज़र में माइक की अनुमति दें, या आप सहजता से अपना प्रश्न लिख सकते हैं।',
     micUnsupportedError:
       'इस ब्राउज़र में वॉइस सुविधा उपलब्ध नहीं है — कृपया अपना प्रश्न यहाँ लिखें।',
-    offlineHint: 'आप अभी ऑफ़लाइन हैं — नीचे सहेजे गए मार्गदर्शन अब भी पढ़े जा सकते हैं।',
-    savedLocallyHint: 'आपके डिवाइस में निजी रूप से सहेजा जाता है · प्रति घंटा 2 नए प्रश्न · हिन्दी व English।',
+    offlineHint: 'आप अभी ऑफ़लाइन हैं — आपके डिवाइस पर सभी ७०० श्लोकों से गीता मार्गदर्शन उपलब्ध है।',
+    savedLocallyHint: 'आपके डिवाइस में निजी रूप से सहेजा जाता है।',
     submit: 'गीता मार्गदर्शन प्राप्त करें',
     submitting: 'चिंतन हो रहा है...',
     commonDilemmas: 'कुछ सामान्य जीवन प्रश्न',
@@ -567,16 +557,7 @@ const HI: typeof EN = {
     previousQuestions: (n: number) => `पिछले प्रश्न (${n})`,
     shortError: 'कृपया अपने मन की बात कुछ शब्दों में साझा करें।',
     tooLongError: 'कृपया अपना प्रश्न 600 अक्षरों के भीतर रखें।',
-    hourLimitError: (mins: number) =>
-      `सभी पाठकों के लिए यह सेवा निःशुल्क रखने हेतु प्रति घंटा 2 नए प्रश्न पूछे जा सकते हैं। कृपया लगभग ${mins} मिनट बाद पुनः प्रयास करें — तब तक नीचे दिए श्लोक सहायक हो सकते हैं।`,
-    dayLimitError:
-      'आप आज के व्यक्तिगत प्रश्नों की सीमा पूरी कर चुके हैं। कृपया कल पुनः पधारें — तब तक नीचे दिए श्लोक पढ़ सकते हैं।',
-    busyError:
-      'इस समय अनेक पाठक गीता से मार्गदर्शन ले रहे हैं। कृपया कुछ क्षण बाद पुनः प्रयास करें — तब तक आप नीचे दिए संबंधित श्लोक तुरंत पढ़ सकते हैं।',
-    offlineError:
-      'नया प्रश्न पूछने के लिए कृपया इंटरनेट से जुड़ें — आपके पिछले मार्गदर्शन और संबंधित श्लोक नीचे उपलब्ध हैं।',
-    fallbackHeading: 'अभी पढ़ने के लिए प्रासंगिक श्लोक',
-    fallbackSubtext: 'आपके डिवाइस पर उपलब्ध भगवद्गीता संग्रह से सीधे चयनित:',
+    busyError: 'कृपया अगला प्रश्न पूछने से पहले कुछ सेकंड रुकें।',
     reflectionDisclaimer:
       '“गीता से पूछें” श्रीमद्भगवद्गीता पर आधारित शांत आध्यात्मिक चिंतन है; यह किसी चिकित्सीय, कानूनी या आपातकालीन परामर्श का विकल्प नहीं है।',
   },

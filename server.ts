@@ -4,6 +4,16 @@ import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
 import {GoogleGenAI} from '@google/genai';
+import {
+  buildSemanticGuidance,
+  embedQuestion,
+  findSemanticCacheHit,
+  isValidCanonicalVerse,
+  retrieveTopSemanticShloks,
+  saveSemanticCacheEntry,
+  warmupSemanticEngine,
+  type AskGuidancePayload,
+} from './src/server/semanticEngine';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -91,14 +101,14 @@ function createSlidingWindowLimiter(maxRequests: number, windowMs: number, maxTr
   };
 }
 
-// Strict zero-cost fair-use limits: 2 fresh AI questions per hour per user (12/day)
-const askDeviceHourLimiter = createSlidingWindowLimiter(2, HOUR_MS);
-const askDeviceDayLimiter = createSlidingWindowLimiter(12, DAY_MS);
-// Shared Wi-Fi / household IP ceilings (allows ~4 readers on one network at 2/hr each)
-const askIpHourLimiter = createSlidingWindowLimiter(8, HOUR_MS);
-const askIpDayLimiter = createSlidingWindowLimiter(40, DAY_MS);
-// Anti-flood burst cap even for cached lookups
-const askBurstLimiter = createSlidingWindowLimiter(30, MINUTE_MS);
+// Silent zero-cost fair-use guardrails for fresh AI calls (similar questions & fallback remain unlimited)
+const askDeviceHourLimiter = createSlidingWindowLimiter(3, HOUR_MS);
+const askDeviceDayLimiter = createSlidingWindowLimiter(15, DAY_MS);
+// Shared Wi-Fi / household IP ceilings (allows ~4 readers on one network at 3/hr each)
+const askIpHourLimiter = createSlidingWindowLimiter(12, HOUR_MS);
+const askIpDayLimiter = createSlidingWindowLimiter(50, DAY_MS);
+// Anti-bot flood burst cap per IP
+const askBurstLimiter = createSlidingWindowLimiter(15, MINUTE_MS);
 // Project-wide hard daily ceiling across all free-tier models combined
 const askProjectDayLimiter = createSlidingWindowLimiter(12000, DAY_MS);
 
@@ -418,7 +428,7 @@ function extractJsonObject(raw: string): Record<string, unknown> {
   }
 }
 
-function validateAskPayload(parsed: Record<string, unknown>): Record<string, unknown> {
+function validateAskPayload(parsed: Record<string, unknown>): AskGuidancePayload {
   const hasTitle =
     (typeof parsed.problemTitleEn === 'string' && parsed.problemTitleEn.trim().length > 0) ||
     (typeof parsed.problemTitleHi === 'string' && parsed.problemTitleHi.trim().length > 0);
@@ -438,11 +448,8 @@ function validateAskPayload(parsed: Record<string, unknown>): Record<string, unk
     .filter(
       v =>
         Number.isInteger(v.chapter) &&
-        v.chapter >= 1 &&
-        v.chapter <= 18 &&
         Number.isInteger(v.verse) &&
-        v.verse >= 1 &&
-        v.verse <= 78,
+        isValidCanonicalVerse(v.chapter, v.verse),
     )
     .slice(0, 3);
 
@@ -617,11 +624,32 @@ app.post('/api/ask-gita', smallJsonParser, async (req, res) => {
     return res.status(400).json({error: 'Please keep your question within 600 characters.'});
   }
 
-  // 1. Check 30-day shared answer cache first (instant response, 0 API quota, does not count against 2/hr limit)
+  // Helper: Layer 3 automatic meaning-matched fallback across all 701 shloks (0 external AI calls)
+  const sendSemanticFallback = async () => {
+    const semanticResult = await buildSemanticGuidance(question);
+    return res.json({...semanticResult.payload, cached: false});
+  };
+
+  // Silent honeypot protection: bots auto-filling hidden fields never consume Gemini quota
+  const honeypot = typeof req.body?.website === 'string' ? req.body.website.trim() : '';
+  if (honeypot.length > 0) {
+    return await sendSemanticFallback();
+  }
+
+  // 1a. Check exact 30-day answer cache first (0ms, 0 API quota, does not count against fresh limit)
   const cacheKey = normalizeQuestionKey(question);
   const cachedAnswer = getCachedAskAnswer(cacheKey);
   if (cachedAnswer) {
     return res.json({...cachedAnswer, cached: true});
+  }
+
+  // 1b. Layer 1 Semantic Meaning Cache (local multilingual ONNX embedding, 0 API calls):
+  // If a previously answered Gemini reflection covers the same underlying dilemma (even in
+  // different wording or English/Hindi/Hinglish), return it immediately without consuming quota.
+  const queryVec = await embedQuestion(question, 2500);
+  const semanticHit = findSemanticCacheHit(question, queryVec, 0.74);
+  if (semanticHit) {
+    return res.json({...semanticHit.data, cached: true});
   }
 
   // 2. If an identical question is already in flight from another visitor, share that response immediately
@@ -631,71 +659,27 @@ app.post('/api/ask-gita', smallJsonParser, async (req, res) => {
       const sharedResult = await sharedPending;
       return res.json({...sharedResult, cached: true});
     } catch {
-      // Fall through so this visitor can retry cleanly if the earlier in-flight call failed
+      // Fall through cleanly if the earlier in-flight call failed
     }
   }
 
-  // 3. Enforce 2 fresh questions per hour per user (12/day) & shared-network IP guardrails (8/hr, 40/day)
-  const deviceHourCheck = askDeviceHourLimiter.check(deviceKey);
-  if (!deviceHourCheck.allowed) {
-    res.setHeader('Retry-After', String(deviceHourCheck.retryAfterSec));
-    return res.status(429).json({
-      code: 'HOUR_LIMIT_REACHED',
-      retryAfterSec: deviceHourCheck.retryAfterSec,
-      error: 'You can ask up to 2 fresh questions per hour. Please try again shortly or explore the shloks below.',
-    });
+  // 3. Silent fresh-AI fair-use guardrails: if exceeded, seamlessly serve Layer 3 meaning guidance
+  const canUseFreshAi =
+    Boolean(process.env.GEMINI_API_KEY) &&
+    askDeviceHourLimiter.check(deviceKey).allowed &&
+    askIpHourLimiter.check(clientIp).allowed &&
+    askDeviceDayLimiter.check(deviceKey).allowed &&
+    askIpDayLimiter.check(clientIp).allowed &&
+    askProjectDayLimiter.check('global').allowed;
+
+  if (!canUseFreshAi) {
+    return await sendSemanticFallback();
   }
 
-  const ipHourCheck = askIpHourLimiter.check(clientIp);
-  if (!ipHourCheck.allowed) {
-    res.setHeader('Retry-After', String(ipHourCheck.retryAfterSec));
-    return res.status(429).json({
-      code: 'HOUR_LIMIT_REACHED',
-      retryAfterSec: ipHourCheck.retryAfterSec,
-      error: 'Many questions were recently asked from this network. Please pause a little while and try again.',
-    });
-  }
-
-  const deviceDayCheck = askDeviceDayLimiter.check(deviceKey);
-  const ipDayCheck = askIpDayLimiter.check(clientIp);
-  if (!deviceDayCheck.allowed || !ipDayCheck.allowed) {
-    const retryAfterSec = !deviceDayCheck.allowed
-      ? deviceDayCheck.retryAfterSec
-      : ipDayCheck.retryAfterSec;
-    res.setHeader('Retry-After', String(retryAfterSec));
-    return res.status(429).json({
-      code: 'DAY_LIMIT_REACHED',
-      retryAfterSec,
-      error: 'You have reached today’s personal question limit. Please return tomorrow or explore the shloks below.',
-    });
-  }
-
-  const projectDayCheck = askProjectDayLimiter.check('global');
-  if (!projectDayCheck.allowed) {
-    res.setHeader('Retry-After', String(projectDayCheck.retryAfterSec));
-    return res.status(503).json({
-      code: 'GLOBAL_BUSY',
-      retryAfterSec: projectDayCheck.retryAfterSec,
-      error: 'Ask Geeta has reached today’s free community allowance. Please explore the matching shloks below.',
-    });
-  }
-
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(503).json({
-      code: 'SERVICE_UNAVAILABLE',
-      error: 'Ask Geeta guidance is temporarily unavailable. Please explore the matching shloks below.',
-    });
-  }
-
-  // 4. Pick healthy free-tier models in adaptive failover order
-  const {models: candidateModels, shortestRetrySec} = selectOrderedModelsForRequest();
+  // 4. Pick healthy free-tier models in adaptive failover order (fallback silently if pool is busy)
+  const {models: candidateModels} = selectOrderedModelsForRequest();
   if (candidateModels.length === 0) {
-    res.setHeader('Retry-After', String(shortestRetrySec));
-    return res.status(503).json({
-      code: 'GLOBAL_BUSY',
-      retryAfterSec: shortestRetrySec,
-      error: 'Many readers are reflecting with Ask Geeta right now. Please try again in a moment.',
-    });
+    return await sendSemanticFallback();
   }
 
   const systemInstruction = `You are a deeply knowledgeable, calm, non-dogmatic scholar of the Shrimad Bhagavad Geeta.
@@ -793,6 +777,18 @@ Keep every field warm, concise, grounded, and non-technical. Always spell "Geeta
 {"problemTitleEn":"4-8 word calm title","problemTitleHi":"Hindi Devanagari title","innerConflictConcept":"Sanskrit term — English meaning","destructuredPointsEn":["p1","p2","p3"],"destructuredPointsHi":["p1","p2","p3"],"matchedVerses":[{"chapter":2,"verse":47,"relevanceEn":"1-2 sentences","relevanceHi":"1-2 Hindi sentences"}],"guidanceEn":"3 concise compassionate sentences (spell Geeta with ee)","guidanceHi":"3 concise Hindi Devanagari sentences","contemplationEn":"1 short question","contemplationHi":"1 short Hindi question"}
 Select 2-3 authentic canonical Bhagavad Geeta verses (chapter 1-18).`;
 
+  // Layer 2 RAG Grounding: retrieve top semantically matched canonical shloks from all 701 verses
+  const ragCandidates = retrieveTopSemanticShloks(queryVec, 5);
+  const ragContext =
+    ragCandidates.length > 0
+      ? `\n\nSemantically related canonical shloks from the 700-verse archive (prefer these when deeply fitting, or select even better authentic Bhagavad Geeta verses):\n${ragCandidates
+          .map(
+            item =>
+              `- BG ${item.verse.chapter}.${item.verse.verse}: ${item.verse.english.replace(/\s+/g, ' ').trim().slice(0, 180)}`,
+          )
+          .join('\n')}`
+      : '';
+
   const callFreeModelSlot = async (slot: AskModelSlot): Promise<string> => {
     if (slot.mode === 'interactions') {
       const interaction = await withTimeout(
@@ -802,7 +798,7 @@ Select 2-3 authentic canonical Bhagavad Geeta verses (chapter 1-18).`;
           ...(slot.thinkingLevel
             ? {generation_config: {thinking_level: slot.thinkingLevel}}
             : {}),
-          input: `User's question or life dilemma (preferred display mode: ${language}):\n"${question}"`,
+          input: `User's question or life dilemma (preferred display mode: ${language}):\n"${question}"${ragContext}`,
           store: false,
           response_format: {
             type: 'text',
@@ -820,7 +816,7 @@ Select 2-3 authentic canonical Bhagavad Geeta verses (chapter 1-18).`;
       const response = await withTimeout(
         ai.models.generateContent({
           model: slot.id,
-          contents: `${gemmaJsonSpec}\n\nUser question (${language}): "${question}"`,
+          contents: `${gemmaJsonSpec}${ragContext}\n\nUser question (${language}): "${question}"`,
           config: {
             systemInstruction,
             responseMimeType: 'application/json',
@@ -833,7 +829,7 @@ Select 2-3 authentic canonical Bhagavad Geeta verses (chapter 1-18).`;
     }
 
     // gemma-compact: inline instructions, no systemInstruction/responseMimeType
-    const compactPrompt = `Calm Bhagavad Geeta scholar. Spell "Geeta" with "ee" in English. Answer warmly in English & Hindi Devanagari.\n${gemmaJsonSpec}\nQuestion (${language}): "${question}"`;
+    const compactPrompt = `Calm Bhagavad Geeta scholar. Spell "Geeta" with "ee" in English. Answer warmly in English & Hindi Devanagari.\n${gemmaJsonSpec}${ragContext}\nQuestion (${language}): "${question}"`;
     const response = await withTimeout(
       ai.models.generateContent({
         model: slot.id,
@@ -863,8 +859,9 @@ Select 2-3 authentic canonical Bhagavad Geeta verses (chapter 1-18).`;
           const validated = validateAskPayload(extractJsonObject(raw));
           slot.cooldownUntil = 0;
           askProjectDayLimiter.consume('global');
-          setCachedAskAnswer(cacheKey, validated);
-          return validated;
+          setCachedAskAnswer(cacheKey, validated as unknown as Record<string, unknown>);
+          saveSemanticCacheEntry(question, queryVec, validated);
+          return validated as unknown as Record<string, unknown>;
         } catch (err) {
           lastError = err;
           const info = classifyUpstreamError(err);
@@ -887,7 +884,7 @@ Select 2-3 authentic canonical Bhagavad Geeta verses (chapter 1-18).`;
     askInFlight.set(cacheKey, pending);
 
     const parsed = await pending;
-    // Only consume user's 2/hour personal allowance after a successful AI answer
+    // Only consume user's fresh AI allowance after a successful AI answer
     askDeviceHourLimiter.consume(deviceKey);
     askDeviceDayLimiter.consume(deviceKey);
     askIpHourLimiter.consume(clientIp);
@@ -895,19 +892,15 @@ Select 2-3 authentic canonical Bhagavad Geeta verses (chapter 1-18).`;
 
     return res.json({...parsed, cached: false});
   } catch (error: unknown) {
-    console.error('Ask Gita API error:', error);
-    const {isQuotaOrRate, isTransient} = classifyUpstreamError(error);
-    if (isQuotaOrRate || isTransient) {
-      return res.status(503).json({
-        code: 'GLOBAL_BUSY',
-        retryAfterSec: 30,
-        error: 'Ask Geeta is temporarily busy due to high demand. Please explore the related shloks below or try again shortly.',
+    console.error('Ask Gita API failover -> serving semantic guidance:', error);
+    try {
+      return await sendSemanticFallback();
+    } catch {
+      return res.status(500).json({
+        code: 'ASK_FAILED',
+        error: 'Unable to fetch guidance right now. Please try again shortly.',
       });
     }
-    return res.status(500).json({
-      code: 'ASK_FAILED',
-      error: 'Unable to fetch fresh guidance right now. Please explore the related shloks below or try again shortly.',
-    });
   }
 });
 
@@ -1034,6 +1027,17 @@ app.use(
 // ---------------------------------------------------------------------------
 
 function getPublicOrigin(req: express.Request): string {
+  const rawHost = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+  if (
+    rawHost &&
+    /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) &&
+    !/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(rawHost) &&
+    !/(^|\.)ai\.studio$/i.test(rawHost.split(':')[0])
+  ) {
+    const rawProto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const proto = rawProto === 'http' ? 'http' : 'https';
+    return `${proto}://${rawHost}`;
+  }
   const configured = process.env.APP_URL?.trim();
   if (configured) {
     try {
@@ -1044,12 +1048,6 @@ function getPublicOrigin(req: express.Request): string {
     } catch {
       // Ignore malformed APP_URL
     }
-  }
-  const rawHost = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
-  if (rawHost && /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost)) {
-    const rawProto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
-    const proto = rawProto === 'http' ? 'http' : 'https';
-    return `${proto}://${rawHost}`;
   }
   return `http://localhost:${PORT}`;
 }
@@ -1163,6 +1161,7 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Geeta Darshan server running on http://0.0.0.0:${PORT}`);
+    warmupSemanticEngine();
   });
 }
 

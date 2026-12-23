@@ -148,7 +148,7 @@ export default function App() {
     setPlaybackRate,
     toggleLoop,
     checkIsCached,
-  } = useHumanAudio();
+  } = useHumanAudio(undefined, store.prefs.uiLocale);
 
   const selectedVerse = selectedVerseId ? versesById.get(selectedVerseId) || null : null;
   const selectedVerseIdx = selectedVerse ? selectedVerse.index - 1 : -1;
@@ -260,24 +260,24 @@ export default function App() {
     <div className="min-h-dvh w-full max-w-full overflow-x-clip flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Top Bar — Strict 3-Zone Contract on Desktop, Safe-Area Aware on Mobile */}
       <header className="sticky top-0 z-30 w-full pt-[env(safe-area-inset-top,0px)] border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/95 backdrop-blur-md">
-        <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 md:h-16 flex items-center justify-between gap-2 sm:gap-4 md:gap-8">
+        <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4 md:gap-8">
           {/* Zone 1: Brand Emblem & Single-line Wordmark */}
           <button
             type="button"
             onClick={() => setActiveTab('today')}
-            className="inline-flex items-center gap-2 sm:gap-2.5 min-w-0 shrink overflow-hidden whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-2.5 min-w-0 shrink overflow-hidden whitespace-nowrap cursor-pointer"
           >
             <img
               src="/app-icon.png"
               alt="Geeta Darshan app icon"
               referrerPolicy="no-referrer"
-              className="w-7 h-7 md:w-8 md:h-8 rounded-lg object-cover shrink-0 shadow-xs"
+              className="w-8 h-8 md:w-9 md:h-9 rounded-lg object-cover shrink-0 shadow-xs"
             />
             <span
               className={`${
                 isHiUi
-                  ? 'font-devanagari text-lg sm:text-xl md:text-2xl'
-                  : 'font-display text-xl sm:text-2xl md:text-[26px]'
+                  ? 'font-devanagari text-xl sm:text-2xl md:text-[26px]'
+                  : 'font-display text-2xl sm:text-[26px] md:text-[28px]'
               } font-semibold tracking-tight text-[var(--text-primary)] truncate`}
             >
               {t.brand}
@@ -314,9 +314,9 @@ export default function App() {
               type="button"
               onClick={() => setPrefsOpen(true)}
               aria-label={t.header.preferences}
-              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 sm:px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface)] shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 sm:px-3.5 py-2 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface)] shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <SlidersHorizontal className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[var(--accent-primary)] shrink-0" />
+              <SlidersHorizontal className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
               <span>{t.header.preferences}</span>
             </button>
           </div>
@@ -324,7 +324,7 @@ export default function App() {
       </header>
 
       {/* Main Content Container */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-9 pb-28 md:pb-16">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-9 pb-32 md:pb-16">
         <PWAInstallBanner locale={store.prefs.uiLocale} />
         {loadError ? (
           <div className="max-w-lg mx-auto my-16 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-8 text-center space-y-3">
@@ -479,7 +479,7 @@ export default function App() {
 
       {/* Floating Compact Human Recitation Bar */}
       {activeAudioVerse && !selectedVerse && (
-        <div className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] md:bottom-5 right-4 left-4 md:left-auto md:w-[26rem] z-40 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 sm:px-4 py-3 shadow-lg flex items-center justify-between gap-2.5">
+        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-5 right-4 left-4 md:left-auto md:w-[26rem] z-40 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 sm:px-4 py-3 shadow-lg flex items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={() => handleOpenVerse(activeAudioVerse)}
@@ -553,7 +553,7 @@ export default function App() {
         aria-label="Mobile navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/95 backdrop-blur-md pb-safe"
       >
-        <div className="grid grid-cols-5 h-15 items-center">
+        <div className="grid grid-cols-5 h-[68px] items-center">
           {navItems.map(item => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -562,12 +562,18 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`min-h-[48px] min-w-0 px-1 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                  active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
+                className={`min-h-[54px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                  active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'
                 }`}
               >
-                <Icon className="w-5 h-5 shrink-0" />
-                <span className="text-[10px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
+                <Icon className="w-6 h-6 shrink-0" />
+                <span
+                  className={`${
+                    isHiUi ? 'font-devanagari text-[11.5px] sm:text-xs' : 'text-xs'
+                  } ${
+                    active ? 'font-semibold' : 'font-medium'
+                  } leading-tight tracking-tight whitespace-nowrap truncate max-w-full`}
+                >
                   {item.label}
                 </span>
               </button>

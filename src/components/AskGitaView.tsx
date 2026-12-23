@@ -11,25 +11,15 @@ import {
   Trash2,
   WifiOff,
 } from 'lucide-react';
-import {MOOD_TOPICS, STARTER_PROBLEMS} from '../data/moodTopics';
+import {STARTER_PROBLEMS} from '../data/moodTopics';
 import {getStrings} from '../data/uiStrings';
 import {useOnlineStatus} from '../hooks/usePWAInstall';
+import {buildLocalGeetaGuidance} from '../lib/localGeetaMatcher';
 import type {AskGitaEntry, GitaVerse, ReadingPreferences} from '../types/gita';
 import type {HumanAudioState} from '../hooks/useHumanAudio';
 
 const GUIDANCE_ART_PATH = '/src/assets/images/gita_guidance_sanskrit_1797762632546.jpg';
 const MAX_QUESTION_CHARS = 600;
-
-const TOPIC_KEYWORDS: Record<string, string[]> = {
-  anxiety: ['anxiet', 'worry', 'worried', 'fear', 'scared', 'stress', 'nervous', 'panic', 'uncertain', 'चिंता', 'भय', 'डर', 'तनाव'],
-  anger: ['anger', 'angry', 'temper', 'rage', 'frustrat', 'irritat', 'क्रोध', 'गुस्सा', 'आवेग'],
-  duty: ['duty', 'work', 'career', 'job', 'result', 'fruit', 'outcome', 'responsib', 'family', 'karma', 'कर्म', 'कर्तव्य', 'परिणाम', 'फल', 'परिवार'],
-  focus: ['focus', 'distract', 'wander', 'disciplin', 'habit', 'lazy', 'procrastin', 'mind', 'मन', 'एकाग्र', 'ध्यान', 'अनुशासन', 'भटक'],
-  detachment: ['attach', 'let go', 'letting go', 'expect', 'cling', 'jealous', 'ego', 'मोह', 'आसक्ति', 'अपेक्षा', 'अहंकार'],
-  courage: ['courage', 'doubt', 'confiden', 'fail', 'failure', 'hard', 'tough', 'decision', 'साहस', 'धैर्य', 'संकट', 'निर्णय', 'संदेह'],
-  grief: ['grief', 'loss', 'sad', 'depress', 'death', 'heartbreak', 'alone', 'lonely', 'change', 'शोक', 'दुख', 'वियोग', 'अकेला'],
-  peace: ['peace', 'calm', 'still', 'restless', 'sleep', 'overwhelm', 'शांति', 'अशांत', 'सुकून'],
-};
 
 function normalizeQ(text: string): string {
   return text
@@ -37,35 +27,6 @@ function normalizeQ(text: string): string {
     .replace(/[?!.,।|"'`~()[\]{}]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-function findOfflineFallbackVerses(
-  query: string,
-  versesById: Map<string, GitaVerse>,
-): GitaVerse[] {
-  const lower = query.toLowerCase();
-  let bestTopic = MOOD_TOPICS[0];
-  let bestScore = 0;
-
-  for (const topic of MOOD_TOPICS) {
-    const words = TOPIC_KEYWORDS[topic.id] || [];
-    let score = 0;
-    for (const kw of words) {
-      if (lower.includes(kw)) score += 1;
-    }
-    if (score > bestScore) {
-      bestScore = score;
-      bestTopic = topic;
-    }
-  }
-
-  // Default to Karma Yoga / Inner Peace core shloks if no keyword matched
-  const fallbackIds =
-    bestScore > 0 ? bestTopic.verseIds.slice(0, 3) : ['2.47', '2.14', '6.35'];
-
-  return fallbackIds
-    .map(id => versesById.get(id))
-    .filter((v): v is GitaVerse => Boolean(v));
 }
 
 interface AskGitaViewProps {
@@ -163,6 +124,7 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
   const isHiUi = prefs.uiLocale === 'hi';
 
   const [question, setQuestion] = useState('');
+  const [website, setWebsite] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSec, setRecordingSec] = useState(0);
@@ -170,7 +132,6 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
     prefs.uiLocale === 'hi' || prefs.language === 'hi' ? 'hi-IN' : 'en-IN',
   );
   const [error, setError] = useState<string | null>(null);
-  const [fallbackVerses, setFallbackVerses] = useState<GitaVerse[]>([]);
   const [activeEntryId, setActiveEntryId] = useState<string | null>(
     qaHistory[0]?.id || null,
   );
@@ -273,7 +234,7 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           setError(t.ask.micPermissionError);
         } else if (event.error === 'network') {
-          setError(t.ask.offlineError);
+          setError(t.ask.offlineHint);
         } else if (event.error === 'no-speech' || event.error === 'aborted') {
           // Quietly stop without alarming the user
         } else {
@@ -318,6 +279,7 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
       stopRecording();
       return;
     }
+
     const trimmed = question.trim();
     if (!trimmed || trimmed.length < 4) {
       setError(t.ask.shortError);
@@ -328,25 +290,27 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
       return;
     }
 
-    // If this exact question is already in the user's saved history, open it instantly at zero cost
+    // Reopen saved local reflection if the reader already asked the same question
     const normalizedInput = normalizeQ(trimmed);
     const existingLocal = qaHistory.find(item => normalizeQ(item.question) === normalizedInput);
     if (existingLocal) {
       setError(null);
-      setFallbackVerses([]);
       setActiveEntryId(existingLocal.id);
       setQuestion('');
       return;
     }
 
+    // Offline? Answer immediately from all 700 shloks on the device
     if (!isOnline) {
-      setError(t.ask.offlineError);
-      setFallbackVerses(findOfflineFallbackVerses(trimmed, versesById));
+      const localEntry = buildLocalGeetaGuidance(trimmed, versesById);
+      onAddQaEntry(localEntry);
+      setActiveEntryId(localEntry.id);
+      setError(null);
+      setQuestion('');
       return;
     }
 
     setError(null);
-    setFallbackVerses([]);
     setIsSubmitting(true);
 
     const controller = new AbortController();
@@ -363,26 +327,26 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
         body: JSON.stringify({
           question: trimmed,
           language: prefs.language,
+          website,
         }),
       });
 
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        setFallbackVerses(findOfflineFallbackVerses(trimmed, versesById));
-        if (data?.code === 'WINDOW_LIMIT_REACHED' || data?.code === 'HOUR_LIMIT_REACHED') {
-          const mins = Math.max(1, Math.ceil((Number(data.retryAfterSec) || 60) / 60));
-          setError(t.ask.hourLimitError(mins));
-          return;
-        }
-        if (data?.code === 'DAY_LIMIT_REACHED') {
-          setError(t.ask.dayLimitError);
-          return;
-        }
-        if (data?.code === 'GLOBAL_BUSY' || data?.code === 'SERVICE_UNAVAILABLE') {
+        if (response.status === 429 && data?.code === 'RATE_LIMITED') {
           setError(t.ask.busyError);
           return;
         }
-        throw new Error(data?.error || t.ask.busyError);
+        if (response.status === 400 && data?.error) {
+          setError(data.error);
+          return;
+        }
+        // Any unexpected server failure seamlessly degrades to on-device 700-shlok guidance
+        const localEntry = buildLocalGeetaGuidance(trimmed, versesById);
+        onAddQaEntry(localEntry);
+        setActiveEntryId(localEntry.id);
+        setQuestion('');
+        return;
       }
 
       const entry: AskGitaEntry = {
@@ -407,12 +371,13 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
 
       onAddQaEntry(entry);
       setActiveEntryId(entry.id);
-      setFallbackVerses([]);
       setQuestion('');
-    } catch (err) {
-      setFallbackVerses(findOfflineFallbackVerses(trimmed, versesById));
-      const isAbort = err instanceof DOMException && err.name === 'AbortError';
-      setError(isAbort ? t.ask.busyError : err instanceof Error ? err.message : t.ask.busyError);
+    } catch {
+      // Network hiccup or timeout seamlessly falls back to on-device 700-shlok guidance
+      const localEntry = buildLocalGeetaGuidance(trimmed, versesById);
+      onAddQaEntry(localEntry);
+      setActiveEntryId(localEntry.id);
+      setQuestion('');
     } finally {
       window.clearTimeout(abortTimer);
       setIsSubmitting(false);
@@ -454,6 +419,18 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-3">
+            {/* Silent anti-bot honeypot (invisible to real readers) */}
+            <input
+              type="text"
+              name="website"
+              value={website}
+              onChange={e => setWebsite(e.target.value)}
+              tabIndex={-1}
+              autoComplete="off"
+              aria-hidden="true"
+              className="sr-only"
+            />
+
             <label htmlFor="ask-gita-input" className="sr-only">
               {t.ask.title}
             </label>
@@ -623,86 +600,6 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
         </div>
       </section>
 
-      {/* Instant Offline Matching Shloks Fallback (when rate-limited, busy, or offline) */}
-      {fallbackVerses.length > 0 && (
-        <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-4 sm:p-6 space-y-4">
-          <div>
-            <h2
-              className={`${
-                isHiUi ? 'font-devanagari text-xl' : 'font-display text-2xl'
-              } font-semibold text-[var(--text-primary)]`}
-            >
-              {t.ask.fallbackHeading}
-            </h2>
-            <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
-              {t.ask.fallbackSubtext}
-            </p>
-          </div>
-
-          <div className="divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]">
-            {fallbackVerses.map(verseObj => {
-              const isPlaying =
-                audioState.activeVerseId === verseObj.id && audioState.isPlaying;
-              return (
-                <div
-                  key={verseObj.id}
-                  className="py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onOpenVerse(verseObj)}
-                    className="text-left flex-1 min-w-0 cursor-pointer group space-y-1.5"
-                  >
-                    <p className="text-xs font-semibold text-[var(--accent-primary)] tabular-nums">
-                      {t.ask.verseRef(verseObj.chapter, verseObj.verse)}
-                    </p>
-                    <p className="font-devanagari text-base text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
-                      {verseObj.sanskrit.replace(/\n+/g, ' ')}
-                    </p>
-                    {showHindiContent && (
-                      <p className="font-devanagari text-sm text-[var(--text-secondary)] line-clamp-2">
-                        {verseObj.hindi}
-                      </p>
-                    )}
-                    {showEnglishContent && (
-                      <p className="text-sm text-[var(--text-muted)] line-clamp-2">
-                        {verseObj.english}
-                      </p>
-                    )}
-                  </button>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onPlayVerse(verseObj)}
-                      className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer ${
-                        isPlaying
-                          ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-[var(--accent-on-primary)]'
-                          : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                      }`}
-                    >
-                      {isPlaying ? (
-                        <Pause className="w-3.5 h-3.5" />
-                      ) : (
-                        <Play className="w-3.5 h-3.5" />
-                      )}
-                      <span>{isPlaying ? t.today.playing : t.today.listen}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenVerse(verseObj)}
-                      className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-soft)] cursor-pointer whitespace-nowrap"
-                    >
-                      <span>{t.ask.readShlok}</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
       {/* Active Guidance Result */}
       {activeEntry && (
         <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-4 sm:p-6 md:p-8 space-y-6 sm:space-y-7">
@@ -725,7 +622,7 @@ export const AskGitaView: React.FC<AskGitaViewProps> = ({
                   {activeEntry.problemTitleHi}
                 </p>
               )}
-              <p className="text-xs text-[var(--text-muted)] pt-1 italic">
+              <p className="text-xs text-[var(--text-muted)] italic pt-1">
                 {t.ask.yourQuestion} &ldquo;{activeEntry.question}&rdquo;
               </p>
             </div>
